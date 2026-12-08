@@ -45,6 +45,7 @@ const AUCTIONET_CUT_OF_HAMMER = (1 + BUYER_FEE_RATE) * AUCTIONET_CUT_RATE; // 0.
 
 // Omsättning: total buyer pays minus Auctionet's cut
 const GROSS_RATE = (1 + BUYER_FEE_RATE) * (1 - AUCTIONET_CUT_RATE); // 1.175
+const GROSS_SUBTITLE = `Klubbat + ${Math.round(BUYER_FEE_RATE * 100)}% köparprovision − Auctionets ${Math.round(AUCTIONET_CUT_RATE * 100)}%`;
 
 // Nettointäkt per item: buyer's fee + seller commission + photo cost - Auctionet cut
 // = hammer × (0.25 + 0.20 - 0.075) + 80 = hammer × 0.375 + 80
@@ -822,7 +823,7 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
   // Row 1: Universal metrics (pure API data, comparable across houses)
   const universalCards = [
     { label: 'Sålda föremål', value: fmt(kpis.count), trend: yoy?.count, sparkData: monthlyForSparkline.map(m => m.count), sparkFmt: v => `${fmt(v)} st` },
-    { label: 'Klubbat värde', value: fmtSEK(kpis.revenue), trend: yoy?.revenue, sparkData: monthlyForSparkline.map(m => m.revenue), sparkFmt: fmtSEK },
+    { label: 'Klubbat värde', value: fmtSEK(kpis.revenue), subtitle: 'Summa klubbade priser, exkl. avgifter', trend: yoy?.revenue, sparkData: monthlyForSparkline.map(m => m.revenue), sparkFmt: fmtSEK },
     { label: 'Snittpris (klubbat)', value: fmtSEK(kpis.avgPrice), trend: yoy?.avgPrice, sparkData: monthlyForSparkline.map(m => m.avgPrice), sparkFmt: fmtSEK },
     { label: 'Andel vid minbud', value: `${minBidPct}%`, trend: minBidTrend, invertTrend: true },
   ];
@@ -848,7 +849,7 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
     if (adminLoading) {
       // Show estimates + loading placeholders for admin cards
       economyCards = [
-        { label: 'Omsättning', value: fmtSEK(grossRevenue), trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
+        { label: 'Omsättning (uppsk.)', value: fmtSEK(grossRevenue), subtitle: GROSS_SUBTITLE, trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
         { label: 'Provision', value: '...', loading: true },
         { label: 'Netto/föremål', value: fmtSEK(netPerItem), trend: netPerItemYoY },
         { label: 'Sålt vid 1:a försöket', value: '...', loading: true },
@@ -860,7 +861,7 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
       const fsrColor = fsr >= 65 ? 'var(--ad-positive)' : fsr >= 50 ? '#f59e0b' : 'var(--ad-negative)';
       const fsrSubtitle = `${fmt(adminTotals.soldCount)} av ${fmt(adminTotals.totalCount)} auktionsförsök`;
       economyCards = [
-        { label: 'Omsättning', value: fmtSEK(grossRevenue), trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
+        { label: 'Omsättning (uppsk.)', value: fmtSEK(grossRevenue), subtitle: GROSS_SUBTITLE, trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
         { label: 'Provision', value: fmtSEK(adminTotals.totalCommission), trend: adminYoY?.totalCommission },
         { label: 'Netto/föremål', value: fmtSEK(netPerItem), trend: netPerItemYoY },
         { label: 'Sålt vid 1:a försöket', value: `${fsr}%`, trend: adminYoY?.firstSaleRate, subtitle: fsrSubtitle, valueColor: fsrColor },
@@ -869,7 +870,7 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
     } else {
       // No admin data — show estimates as fallback
       economyCards = [
-        { label: 'Omsättning', value: fmtSEK(grossRevenue), trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
+        { label: 'Omsättning (uppsk.)', value: fmtSEK(grossRevenue), subtitle: GROSS_SUBTITLE, trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
         { label: 'Nettointäkt (uppsk.)', value: fmtSEK(netRevenue), trend: netRevYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * NET_RATE + m.count * PHOTO_COST)), sparkFmt: fmtSEK },
         { label: 'Netto/föremål', value: fmtSEK(netPerItem), trend: netPerItemYoY },
       ];
@@ -890,10 +891,10 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
     const dashCards = [];
 
     if (h?.r12) {
-      dashCards.push({ label: 'R12 Omsättning', value: fmtSEK(h.r12), sparkData: h.sum_by_week, sparkFmt: fmtSEK });
+      dashCards.push({ label: 'R12 klubbat', value: fmtSEK(h.r12), subtitle: 'Senaste 12 mån, exkl. avgifter', sparkData: h.sum_by_week, sparkFmt: fmtSEK });
     }
     if (h?.ytd) {
-      dashCards.push({ label: 'YTD', value: fmtSEK(h.ytd) });
+      dashCards.push({ label: 'YTD klubbat', value: fmtSEK(h.ytd), subtitle: 'I år enligt Auctionet, exkl. avgifter' });
     }
     if (a?.previously_unsold_vs_new_ratio_last_seven_days != null) {
       const ratio = a.previously_unsold_vs_new_ratio_last_seven_days;
