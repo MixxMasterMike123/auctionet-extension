@@ -9,7 +9,6 @@ import { ArtistDetectionManager } from './artist-detection-manager.js';
 import { BrandValidationManager } from './brand-validation-manager.js';
 import { InlineBrandValidator } from './inline-brand-validator.js';
 import { ArtistIgnoreManager } from './artist-ignore-manager.js';
-import { AuctionetArtistLookup } from './auctionet-artist-lookup.js';
 import { cleanTitleAfterArtistRemoval } from './core/title-cleanup-utility.js';
 import { BiographyTooltipManager } from './core/biography-tooltip-manager.js';
 import { CircularProgressManager } from './core/circular-progress-manager.js';
@@ -29,7 +28,6 @@ export class QualityAnalyzer {
     this.apiManager = null;
     this.searchQueryManager = null; // SSoT reference
     this.searchQuerySSoT = null; // NEW: AI-only search query system
-    this.immediateAnalysisStarted = false; // Prevent duplicate sales analysis
     this.previousFreetextData = null;
     this.searchTermExtractor = new SearchTermExtractor(); // Fix: create instance of class
     this.itemTypeHandlers = new ItemTypeHandlers();
@@ -45,7 +43,6 @@ export class QualityAnalyzer {
 
     // NEW: Initialize ArtistIgnoreManager for handling false positives
     this.artistIgnoreManager = new ArtistIgnoreManager();
-    this.auctionetArtistLookup = new AuctionetArtistLookup();
     this.artistIgnoreManager.setQualityAnalyzer(this);
     // No need to call .init() - initialization happens automatically in constructor
 
@@ -72,7 +69,7 @@ export class QualityAnalyzer {
       searchTermExtractor: this.searchTermExtractor
     });
     this.marketOrchestrator.setCallbacks({
-      detectMisplacedArtistRuleBased: (title, artist) => this.detectMisplacedArtistRuleBased(title, artist),
+      detectMisplacedArtistRuleBased: (title, artist) => this.artistDetectionManager.detectMisplacedArtistRuleBased(title, artist),
       extractObjectType: (title) => this.extractObjectType(title),
       formatAIDetectedArtistForSSoT: (artist) => this.formatAIDetectedArtistForSSoT(artist)
     });
@@ -176,13 +173,6 @@ export class QualityAnalyzer {
     });
   }
 
-  // NEW: Set SearchQueryManager for SSoT usage
-  setSearchQueryManager(searchQueryManager) {
-    this.searchQueryManager = searchQueryManager;
-    // DEPRECATED: This method is kept for backward compatibility but should use setSearchQuerySSoT
-
-  }
-
   // NEW: Set AI-only search query system
   setSearchQuerySSoT(searchQuerySSoT) {
     // Remove previous listener before replacing the SSoT reference to avoid accumulation.
@@ -214,16 +204,6 @@ export class QualityAnalyzer {
 
     // Wire SearchQuerySSoT to Market Orchestrator
     this.marketOrchestrator.setDependencies({ searchQuerySSoT: searchQuerySSoT });
-  }
-
-  // NEW: Delegate artist detection to ArtistDetectionManager SSoT
-  async detectMisplacedArtist(title, artistField, forceReDetection = false) {
-    return await this.artistDetectionManager.detectMisplacedArtist(title, artistField, forceReDetection);
-  }
-
-  // NEW: Delegate rule-based detection to ArtistDetectionManager SSoT  
-  detectMisplacedArtistRuleBased(title, artistField) {
-    return this.artistDetectionManager.detectMisplacedArtistRuleBased(title, artistField);
   }
 
   // CRITICAL FIX: Handle user selection updates from SSoT to trigger new market analysis
@@ -270,23 +250,6 @@ export class QualityAnalyzer {
     return this.artistDetectionManager.extractPeriod(title);
   }
 
-  generateSuggestedTitle(originalTitle, artistName) {
-    return this.artistDetectionManager.generateSuggestedTitle(originalTitle, artistName);
-  }
-
-  looksLikePersonName(name) {
-    return this.artistDetectionManager.looksLikePersonName(name);
-  }
-
-  calculateArtistConfidence(artistName, objectType) {
-    return this.artistDetectionManager.calculateArtistConfidence(artistName, objectType);
-  }
-
-  // Helper method for measurements in Swedish format
-  hasMeasurements(text) {
-    return this.rulesEngine.hasMeasurements(text);
-  }
-
   async analyzeQuality() {
     if (!this.dataExtractor) {
       console.error('Data extractor not set');
@@ -302,7 +265,7 @@ export class QualityAnalyzer {
     const { warnings, score } = this.rulesEngine.runValidationRules(data);
 
     // Render inline hints below fields for FAQ violations
-    this.renderInlineHints(warnings);
+    this.qualityUIRenderer.renderInlineHints(warnings);
 
     // Update UI with immediate results (no animation for initial display)
     this.updateQualityIndicator(score, warnings, false);
@@ -316,16 +279,24 @@ export class QualityAnalyzer {
   }
 
   async runAIArtistDetection(data, currentWarnings, currentScore) {
+    // Re-entrancy guard: debounced callers (content-script.js) can fire
+    // overlapping analyzeQuality() calls. Bail if a run is already active
+    // instead of stomping pendingAnalyses and stranding aiAnalysisActive.
+    if (this.aiAnalysisActive) {
+      return;
+    }
+
     // OPTIMIZATION: Skip AI analysis if artist field is filled AND no artist detected in title
     if (data.artist && data.artist.trim()) {
 
       // Quick rule-based check if title contains artist names
-      const titleHasArtist = this.detectMisplacedArtistRuleBased(data.title, data.artist);
+      const titleHasArtist = this.artistDetectionManager.detectMisplacedArtistRuleBased(data.title, data.artist);
 
       if (!titleHasArtist || !titleHasArtist.detectedArtist) {
 
         // Still run brand validation and market analysis with existing artist
-        this.showAILoadingIndicator('🏷️ Kontrollerar märkesnamn...');
+        this.feedbackManager.showAILoadingIndicator('🏷️ Kontrollerar märkesnamn...');
+        this.aiAnalysisActive = true;
         this.aiAnalysisActive = true;
         this.pendingAnalyses = new Set(['brand']); // Only brand validation
 
@@ -343,7 +314,7 @@ export class QualityAnalyzer {
           }
 
           // Trigger market analysis with existing artist
-          await this.triggerMarketAnalysisWithExistingArtist(data);
+          await this.marketOrchestrator.triggerMarketAnalysisWithExistingArtist(data);
 
         } catch (error) {
           console.error('Brand validation failed:', error);
@@ -358,7 +329,7 @@ export class QualityAnalyzer {
     }
 
     // Show initial AI loading indicator
-    this.showAILoadingIndicator('🔍 Söker konstnärsnamn...');
+    this.feedbackManager.showAILoadingIndicator('🔍 Söker konstnärsnamn...');
     this.aiAnalysisActive = true;
     this.pendingAnalyses = new Set();
 
@@ -373,7 +344,7 @@ export class QualityAnalyzer {
       // NEW FLOW: Initially exclude artists detected in title from SSoT
 
       // First, check if we have an immediate artist (from field or rule-based detection)
-      const immediateArtist = this.determineBestArtistForMarketAnalysis(data);
+      const immediateArtist = this.marketOrchestrator.determineBestArtistForMarketAnalysis(data);
 
       // NEW: Pre-filter ignored artists from title before AI analysis
       const ignoredArtists = this.artistIgnoreManager.getIgnoredArtists();
@@ -395,7 +366,7 @@ export class QualityAnalyzer {
 
       // Start parallel analyses - artist detection AND brand validation
       // Always run AI analysis for verification and brand validation, but don't suggest title changes when artist field is filled
-      const artistAnalysisPromise = this.detectMisplacedArtist(analysisTitle, data.artist, false);
+      const artistAnalysisPromise = this.artistDetectionManager.detectMisplacedArtist(analysisTitle, data.artist, false);
       const brandValidationPromise = this.brandValidationManager.validateBrandsInContent(data.title, data.description);
 
       // CRITICAL ENHANCEMENT: Handle AI artist detection but EXCLUDE from initial SSoT
@@ -410,7 +381,7 @@ export class QualityAnalyzer {
 
 
       // NEW: Handle brand validation in parallel
-      this.updateAILoadingMessage('🏷️ Kontrollerar märkesnamn...');
+      this.feedbackManager.updateAILoadingMessage('🏷️ Kontrollerar märkesnamn...');
 
       // CRITICAL FIX: Show artist detection UI for ALL detected artists, regardless of where found
 
@@ -560,6 +531,14 @@ export class QualityAnalyzer {
             this.hideAILoadingIndicator();
             this.aiAnalysisActive = false;
           }
+        }).catch(error => {
+          // Guard so a rejection here can't strand aiAnalysisActive=true (stuck spinner)
+          console.error('handleBrandValidationResult failed:', error);
+          this.pendingAnalyses.delete('brand');
+          if (this.pendingAnalyses.size === 0) {
+            this.hideAILoadingIndicator();
+            this.aiAnalysisActive = false;
+          }
         });
       }).catch(error => {
         console.error('Brand validation failed:', error);
@@ -641,19 +620,6 @@ export class QualityAnalyzer {
       };
     }
 
-    // TEMPORARILY DISABLED: Waiting for official Auctionet API access for artist biographies
-    // The unofficial approach (HTML scraping) is unreliable due to artist ID requirements
-    // TODO: Re-enable once we have proper API endpoint from Auctionet
-    /*
-    // NEW: Fetch verified biography from Auctionet
-    let auctionetBio = null;
-    try {
-      auctionetBio = await this.auctionetArtistLookup.getArtistBiography(aiArtist.detectedArtist);
-      
-    } catch (error) {
-      console.error(`Error fetching Auctionet biography:`, error);
-    }
-    */
     let auctionetBio = null; // Disabled until API access
 
     // Create properly formatted warning for the existing display system (without button - we'll add it programmatically)
@@ -719,9 +685,9 @@ export class QualityAnalyzer {
       modal.className = 'ignore-artist-modal';
       modal.innerHTML = `
         <div class="modal-overlay"></div>
-        <div class="modal-content">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="ignore-artist-title">
           <div class="modal-header">
-            <h3>🚫 Ignorera konstnärsdetektering</h3>
+            <h3 id="ignore-artist-title">🚫 Ignorera konstnärsdetektering</h3>
           </div>
           <div class="modal-body">
             <p><strong>Konstnär:</strong> ${escapeHTML(artistName)}</p>
@@ -750,7 +716,7 @@ export class QualityAnalyzer {
           left: 0;
           width: 100%;
           height: 100%;
-          z-index: 10000;
+          z-index: var(--aet-z-modal);
           font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         }
         .ignore-artist-modal .modal-overlay {
@@ -780,7 +746,7 @@ export class QualityAnalyzer {
         }
         .ignore-artist-modal .modal-header h3 {
           margin: 0 0 15px 0;
-          color: #dc3545;
+          color: var(--aet-red);
           font-size: 18px;
         }
         .ignore-artist-modal .modal-body {
@@ -815,18 +781,18 @@ export class QualityAnalyzer {
           transition: all 0.2s ease;
         }
         .ignore-artist-modal .btn-cancel {
-          background: #6c757d;
+          background: var(--aet-text-muted);
           color: white;
         }
         .ignore-artist-modal .btn-cancel:hover {
-          background: #5a6268;
+          background: var(--aet-text-secondary);
         }
         .ignore-artist-modal .btn-confirm {
-          background: #dc3545;
+          background: var(--aet-red);
           color: white;
         }
         .ignore-artist-modal .btn-confirm:hover {
-          background: #c82333;
+          background: var(--aet-red-dark);
         }
       `;
       document.head.appendChild(style);
@@ -857,10 +823,24 @@ export class QualityAnalyzer {
       };
       document.addEventListener('keydown', handleEscape);
 
+      // Focus trap between the two buttons; initial focus on the safe action
+      const lastFocused = document.activeElement;
+      const cancelBtn = modal.querySelector('.btn-cancel');
+      const confirmBtn = modal.querySelector('.btn-confirm');
+      modal.addEventListener('keydown', (e) => {
+        if (e.key !== 'Tab') return;
+        e.preventDefault();
+        (document.activeElement === cancelBtn ? confirmBtn : cancelBtn).focus();
+      });
+      cancelBtn.focus();
+
       function cleanup() {
         document.removeEventListener('keydown', handleEscape);
         modal.remove();
         style.remove();
+        if (lastFocused && typeof lastFocused.focus === 'function' && document.contains(lastFocused)) {
+          lastFocused.focus();
+        }
       }
     });
   }
@@ -908,7 +888,7 @@ export class QualityAnalyzer {
         const warnArtistDates = artistHelpSpan ? artistHelpSpan.textContent.trim() : '';
         const warnTitle = document.querySelector('#item_title_sv')?.value || '';
         const warnDesc = document.querySelector('#item_description_sv')?.value || '';
-        this.addBiographyHover(clickableSpan, artistName, warningData, warnArtistDates, warnTitle, warnDesc);
+        this.biographyKBCard.addBiographyHover(clickableSpan, artistName, warningData, warnArtistDates, warnTitle, warnDesc);
 
         // NEW: Use Biography Manager SSoT component for biography handling
         let biographySpan = null;
@@ -1197,8 +1177,6 @@ export class QualityAnalyzer {
   addMarketDataWarnings(salesData, warnings) {
     this.marketOrchestrator.addMarketDataWarnings(salesData, warnings);
   }
-
-  // addClickToCopyHandler duplicate removed — functionality is in moveArtistToField()
 
   // NEW: Move artist to field functionality (extracted from addClickToCopyHandler)
   async moveArtistToField(artistName, artistWarning, clickableElement) {
@@ -1527,8 +1505,6 @@ export class QualityAnalyzer {
     this.feedbackManager.showTitleErrorFlash();
   }
 
-  // Second addClickToCopyHandler duplicate removed — functionality is in moveArtistToField()
-
   // Helper method to show error feedback
   showErrorFeedback(element, message) {
     this.feedbackManager.showErrorFeedback(element, message);
@@ -1569,9 +1545,9 @@ export class QualityAnalyzer {
         if (element.type === 'checkbox') {
           element.addEventListener('change', debouncedUpdate);
         } else {
+          // 'input' fires for typing, paste, cut, and drop alike — one listener
+          // per keystroke, not three (see the same fix in ui-manager.js)
           element.addEventListener('input', debouncedUpdate);
-          element.addEventListener('paste', debouncedUpdate);
-          element.addEventListener('keyup', debouncedUpdate);
         }
 
         // Test immediate trigger
@@ -1661,52 +1637,9 @@ export class QualityAnalyzer {
     this.qualityUIRenderer.updateQualityIndicator(score, warnings, shouldAnimate);
   }
 
-
-  // Condition suggestions and inline hints — delegated to QualityUIRenderer
-
-  getConditionSuggestions(category, count = 3) {
-    return this.qualityUIRenderer.getConditionSuggestions(category, count);
-  }
-
-  renderInlineHints(warnings) {
-    this.qualityUIRenderer.renderInlineHints(warnings);
-  }
-
   // Helper method to escape regex special characters
   escapeRegex(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
-  addBiographyHover(element, artistName, warningData = null, artistDates = '', itemTitle = '', itemDescription = '') {
-    this.biographyKBCard.addBiographyHover(element, artistName, warningData, artistDates, itemTitle, itemDescription);
-  }
-
-  async fetchArtistBiography(artistName, artistDates = '', userHint = '', itemTitle = '', itemDescription = '') {
-    return this.biographyKBCard.fetchArtistBiography(artistName, artistDates, userHint, itemTitle, itemDescription);
-  }
-
-  async fetchWikipediaImage(artistName) {
-    return this.biographyKBCard.fetchWikipediaImage(artistName);
-  }
-
-  createKBCard(artistName) {
-    return this.biographyKBCard.createKBCard(artistName);
-  }
-
-  updateKBCard(card, bioData, imageUrl, refetchCallback = null, artistName = '') {
-    this.biographyKBCard.updateKBCard(card, bioData, imageUrl, refetchCallback, artistName);
-  }
-
-  async showArtistBiography(artistName) {
-    return this.biographyKBCard.showArtistBiography(artistName);
-  }
-
-  showBiographyModal(artistName, biography) {
-    this.biographyKBCard.showBiographyModal(artistName, biography);
-  }
-
-  addBiographyToDescription(biography) {
-    this.biographyKBCard.addBiographyToDescription(biography);
   }
 
   checkAndHideLoadingIndicator() {
@@ -1717,30 +1650,9 @@ export class QualityAnalyzer {
     return this.rulesEngine.extractCurrentWarnings();
   }
 
-  showAILoadingIndicator(message = 'AI analysis in progress...') {
-    this.feedbackManager.showAILoadingIndicator(message);
-    this.aiAnalysisActive = true;
-  }
-
-  updateAILoadingMessage(message) {
-    this.feedbackManager.updateAILoadingMessage(message);
-  }
-
   hideAILoadingIndicator() {
     this.feedbackManager.hideAILoadingIndicator();
     this.aiAnalysisActive = false;
-  }
-
-  determineBestArtistForMarketAnalysis(data, aiArtist = null) {
-    return this.marketOrchestrator.determineBestArtistForMarketAnalysis(data, aiArtist);
-  }
-
-  detectBrandInTitle(title, description) {
-    return this.marketOrchestrator.detectBrandInTitle(title, description);
-  }
-
-  extractFreetextSearchTerms(title, description) {
-    return this.marketOrchestrator.extractFreetextSearchTerms(title, description);
   }
 
   calculateCurrentQualityScore(data) {
@@ -1749,10 +1661,6 @@ export class QualityAnalyzer {
 
   extractTechnique(title, description) {
     return this.marketOrchestrator.extractTechnique(title, description);
-  }
-
-  async determineBestSearchQueryForMarketAnalysis(data, aiArtist = null) {
-    return this.marketOrchestrator.determineBestSearchQueryForMarketAnalysis(data, aiArtist);
   }
 
   // Set SearchFilterManager reference and provide dependencies
@@ -1765,18 +1673,6 @@ export class QualityAnalyzer {
 
     // Wire to market orchestrator
     this.marketOrchestrator.setDependencies({ searchFilterManager: searchFilterManager });
-  }
-
-  // Method to recalculate and update quality with animation (for field improvements)
-  async recalculateQualityWithAnimation() {
-    const latestData = this.dataExtractor.extractItemData();
-    const currentWarnings = this.extractCurrentWarnings();
-    const newScore = this.calculateCurrentQualityScore(latestData);
-    this.updateQualityIndicator(newScore, currentWarnings, true);
-  }
-
-  async triggerMarketAnalysisWithExistingArtist(data) {
-    return this.marketOrchestrator.triggerMarketAnalysisWithExistingArtist(data);
   }
 
 }

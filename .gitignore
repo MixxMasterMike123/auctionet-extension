@@ -44,4 +44,13 @@ secrets.js
 
 # Build artifacts
 dist/
-build/ 
+build/
+
+# Local secrets (Cloudflare Worker tokens)
+.token.local
+*.token.local
+workers/**/.token.local
+
+# Wrangler local state (build artifacts, local dev caches)
+.wrangler/
+workers/**/.wrangler/

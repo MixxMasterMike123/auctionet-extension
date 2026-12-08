@@ -28,7 +28,6 @@ export class UIManager {
       this.addAIButton(keywordsField, 'keywords', 'Generera sökord');
     }
 
-    // Add master "Improve All" button
     this.addQualityIndicator();
     this.injectStyles();
     
@@ -68,7 +67,6 @@ export class UIManager {
           <span class="quality-score">Analyserar...</span>
           <button class="refresh-quality-btn" type="button" title="Uppdatera kvalitetspoäng">🔄</button>
         </div>
-        <button class="ai-assist-button ai-master-button" type="button">Förbättra alla fält</button>
       </div>
       <div class="quality-warnings"></div>
     `;
@@ -108,8 +106,8 @@ export class UIManager {
   getStylesCSS() {
     return `
       .quality-indicator {
-        background: #f8f9fa;
-        border: 1px solid #dee2e6;
+        background: var(--aet-bg-soft);
+        border: 1px solid var(--aet-border);
         border-radius: 3px;
         padding: 20px;
         margin-bottom: 20px;
@@ -126,7 +124,7 @@ export class UIManager {
         margin: 0 0 10px 0;
         font-size: 14px;
         font-weight: 600;
-        color: #333;
+        color: var(--aet-text);
         text-align: center;
         width: 100%;
       }
@@ -153,25 +151,25 @@ export class UIManager {
       }
 
       .quality-score.good {
-        background: #d4edda;
-        color: #155724;
-        border: 2px solid #b8dacc;
+        background: var(--aet-green-light);
+        color: var(--aet-green-text);
+        border: 2px solid var(--aet-green-border);
       }
 
       .quality-score.medium {
-        background: #fff3cd;
-        color: #856404;
-        border: 2px solid #f1c40f;
+        background: var(--aet-amber-light);
+        color: var(--aet-amber-text);
+        border: 2px solid var(--aet-amber);
       }
 
       .quality-score.poor {
-        background: #f8d7da;
-        color: #721c24;
-        border: 2px solid #e74c3c;
+        background: var(--aet-red-light);
+        color: var(--aet-red-text);
+        border: 2px solid var(--aet-red);
       }
 
       .refresh-quality-btn {
-        background: #6c757d;
+        background: var(--aet-text-muted);
         color: white;
         border: none;
         border-radius: 50%;
@@ -186,27 +184,10 @@ export class UIManager {
       }
 
       .refresh-quality-btn:hover {
-        background: #495057;
+        background: var(--aet-text-secondary);
         transform: rotate(180deg);
       }
 
-      .ai-master-button {
-        width: 100%;
-        padding: 8px 16px;
-        font-size: 14px;
-        font-weight: 600;
-        background: #28a745;
-        color: white;
-        border: none;
-        border-radius: 3px;
-        cursor: pointer;
-        transition: background 0.2s ease;
-      }
-
-      .ai-master-button:hover {
-        background: #218838;
-      }
-      
       .ai-button-wrapper {
         margin-top: 0px;
         display: flex;
@@ -220,29 +201,29 @@ export class UIManager {
       .ai-assist-button {
         padding: 6px 12px;
         font-size: 12px;
-        background: #006ccc;
+        background: var(--aet-blue);
         color: white;
         border: none;
         border-radius: 3px;
         cursor: pointer;
         font-weight: 300;
       }
-      
+
       .ai-assist-button:hover {
-        background: #0056b3;
+        background: var(--aet-blue-dark);
       }
-      
+
       .ai-assist-button:active {
         background: #004085;
       }
-      
+
             .ai-assist-button[data-field-type="title-correct"] {
-        background: #D18300;
+        background: var(--aet-amber-deep);
         transition: all 0.3s ease;
       }
 
       .ai-assist-button[data-field-type="title-correct"]:hover {
-        background: #B17200;
+        background: var(--aet-amber-deep-dark);
       }
 
       .ai-assist-button[data-field-type="title-correct"]:active {
@@ -253,8 +234,8 @@ export class UIManager {
       
       .ai-undo-button {
         background: transparent;
-        color: #dc3545;
-        border: 1px solid #dc3545;
+        color: var(--aet-red);
+        border: 1px solid var(--aet-red);
         padding: 5px 10px;
         border-radius: 3px;
         font-size: 11px;
@@ -263,15 +244,15 @@ export class UIManager {
         transition: all 0.2s ease;
         margin-left: auto;
       }
-      
+
       .ai-undo-button:hover {
-        background: #dc3545;
+        background: var(--aet-red);
         color: white;
       }
-      
+
       .ai-updated {
-        background-color: #d4edda !important;
-        border: 2px solid #28a745 !important;
+        background-color: var(--aet-green-light) !important;
+        border: 2px solid var(--aet-green) !important;
         transition: all 0.3s ease;
       }
       
@@ -280,26 +261,20 @@ export class UIManager {
         resize: vertical;
         min-height: 60px;
         max-height: 400px;
-        transition: height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        /* no height transition — animating a layout property on every
+           keystroke forces continuous reflow while typing */
         overflow-y: auto;
       }
-      
+
       /* Ensure textarea doesn't show scrollbars when auto-resizing */
       textarea.auto-resize:not(:focus) {
         overflow-y: hidden;
       }
       
-
-      
-      /* Smooth resize animation enhancement */
-      .auto-resize.resizing {
-        transition: height 0.3s cubic-bezier(0.4, 0, 0.2, 1) !important;
-      }
-      
       .quality-warnings {
         margin-top: 15px;
         padding-top: 15px;
-        border-top: 1px solid #dee2e6;
+        border-top: 1px solid var(--aet-border);
       }
       
       .quality-warnings ul {
@@ -319,30 +294,30 @@ export class UIManager {
       }
       
       .warning-high {
-        color: #721c24;
-        background-color: #f8d7da;
-        border-left-color: #dc3545;
+        color: var(--aet-red-text);
+        background-color: var(--aet-red-light);
+        border-left-color: var(--aet-red);
         font-weight: 400;
       }
-      
+
       .warning-medium {
         color: #084298;
         background-color: #cff4fc;
         border-left-color: #0d6efd;
         font-weight: 400;
       }
-      
+
       .warning-low {
-        color: #495057;
-        background-color: #f8f9fa;
-        border-left-color: #6c757d;
+        color: var(--aet-text-secondary);
+        background-color: var(--aet-bg-soft);
+        border-left-color: var(--aet-text-muted);
         font-style: italic;
       }
-      
+
       .no-warnings {
         color: #0f5132;
         background-color: #d1e7dd;
-        border-left: 4px solid #198754;
+        border-left: 4px solid var(--aet-green);
         font-weight: 600;
         text-align: center;
         margin: 0;
@@ -466,32 +441,15 @@ export class UIManager {
     if (!textarea || textarea.tagName.toLowerCase() !== 'textarea') {
       return;
     }
-    
-    // Add resizing class for enhanced animation
-    textarea.classList.add('resizing');
-    
-    // Reset height to auto to get the correct scrollHeight
-    const originalHeight = textarea.style.height;
+
+    // Collapse to auto and read the natural height — one forced layout,
+    // then a single write. Height changes are instant (no transition) so
+    // typing never animates a layout property.
     textarea.style.height = 'auto';
-    
-    // Calculate the required height
-    const scrollHeight = textarea.scrollHeight;
-    const minHeight = 60; // Minimum height in pixels
-    const maxHeight = 400; // Maximum height in pixels
-    
-    // Set the new height with smooth animation
-    const newHeight = Math.max(minHeight, Math.min(maxHeight, scrollHeight));
-    
-    // Use requestAnimationFrame for smooth animation
-    requestAnimationFrame(() => {
-      textarea.style.height = newHeight + 'px';
-      
-      // Remove resizing class after animation completes
-      setTimeout(() => {
-        textarea.classList.remove('resizing');
-      }, 400);
-    });
-    
+    const minHeight = 60;
+    const maxHeight = 400;
+    const newHeight = Math.max(minHeight, Math.min(maxHeight, textarea.scrollHeight));
+    textarea.style.height = newHeight + 'px';
   }
 
   setupAutoResizeForAllTextareas() {
@@ -508,11 +466,11 @@ export class UIManager {
         this.autoResizeTextarea(textarea);
       };
       
-      // Add event listeners
+      // 'input' fires for typing, paste, cut, and drop alike — one listener
+      // per keystroke, not three (the old paste/keyup bindings tripled the
+      // forced-layout measurement on every key press)
       textarea.addEventListener('input', autoResizeHandler);
-      textarea.addEventListener('paste', autoResizeHandler);
-      textarea.addEventListener('keyup', autoResizeHandler);
-      
+
       // Also resize on focus to handle cases where content was added programmatically
       textarea.addEventListener('focus', autoResizeHandler);
       
@@ -555,32 +513,32 @@ export class UIManager {
       case 'critical':
         return baseStyle + `
           background-color: #fee;
-          border-left-color: #e74c3c;
+          border-left-color: var(--aet-red);
           color: #c0392b;
         `;
       case 'high':
         return baseStyle + `
-          background-color: #fff3cd;
-          border-left-color: #f39c12;
-          color: #d68910;
+          background-color: var(--aet-amber-light);
+          border-left-color: var(--aet-amber);
+          color: var(--aet-amber-text);
         `;
       case 'medium':
         return baseStyle + `
           background-color: #d1ecf1;
-          border-left-color: #3498db;
-          color: #2980b9;
+          border-left-color: var(--aet-blue);
+          color: var(--aet-blue-dark);
         `;
       case 'low':
         return baseStyle + `
-          background-color: #f8f9fa;
-          border-left-color: #6c757d;
-          color: #495057;
+          background-color: var(--aet-bg-soft);
+          border-left-color: var(--aet-text-muted);
+          color: var(--aet-text-secondary);
         `;
       case 'header':
         return `
           margin: 16px 0 8px 0;
           padding: 8px 12px;
-          background: #337ab7;
+          background: var(--aet-blue);
           color: white;
           border-radius: 3px;
           font-weight: 600;
@@ -589,23 +547,23 @@ export class UIManager {
         `;
       case 'market-primary':
         return baseStyle + `
-          background: #337ab7;
-          border-left-color: #337ab7;
+          background: var(--aet-blue);
+          border-left-color: var(--aet-blue);
           color: white;
           font-weight: 600;
           font-size: 14px;
         `;
       case 'market-insight':
         return baseStyle + `
-          background-color: #e8f5e8;
-          border-left-color: #27ae60;
-          color: #1e8449;
+          background-color: var(--aet-green-light);
+          border-left-color: var(--aet-green);
+          color: var(--aet-green-text);
           font-weight: 500;
         `;
       case 'market-data':
         return baseStyle + `
           background-color: #f0f8ff;
-          border-left-color: #3498db;
+          border-left-color: var(--aet-blue);
           color: #2c3e50;
           font-size: 12px;
           padding: 8px 12px;
@@ -613,24 +571,24 @@ export class UIManager {
       case 'market-activity':
         return baseStyle + `
           background-color: #fff5f5;
-          border-left-color: #e74c3c;
+          border-left-color: var(--aet-red);
           color: #c0392b;
           font-weight: 500;
         `;
       case 'market-note':
         return baseStyle + `
-          background-color: #f8f9fa;
+          background-color: var(--aet-bg-soft);
           border-left-color: #95a5a6;
-          color: #7f8c8d;
+          color: var(--aet-text-muted);
           font-size: 12px;
           font-style: italic;
           padding: 8px 12px;
         `;
       default:
         return baseStyle + `
-          background-color: #f8f9fa;
-          border-left-color: #6c757d;
-          color: #495057;
+          background-color: var(--aet-bg-soft);
+          border-left-color: var(--aet-text-muted);
+          color: var(--aet-text-secondary);
         `;
     }
   }

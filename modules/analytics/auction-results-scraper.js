@@ -203,7 +203,7 @@ export async function fetchAuctionResultsWithCache(year) {
  * @param {number} year
  * @param {number} month — 0-11 (JS month index)
  */
-export async function fetchAuctionResultsForMonth(year, month) {
+export async function fetchAuctionResultsForMonth(year, month, { mirrorPartial = false } = {}) {
   const mm = String(month + 1).padStart(2, '0');
   const fromDate = `${year}-${mm}-01`;
 
@@ -212,16 +212,76 @@ export async function fetchAuctionResultsForMonth(year, month) {
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
   let toDate;
+  let partial = false;
   if (year === currentYear && month === currentMonth) {
     // Current month: use today as cutoff
     toDate = formatDate(now);
+    partial = true;
+  } else if (mirrorPartial && month === currentMonth) {
+    // Previous-year baseline for the month currently in progress: stop at the same
+    // day of month so both sides cover an equal number of elapsed days.
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    const day = Math.min(now.getDate(), lastDay);
+    toDate = `${year}-${mm}-${String(day).padStart(2, '0')}`;
+    partial = true;
   } else {
     // Completed month: use last day
     const lastDay = new Date(year, month + 1, 0).getDate();
     toDate = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
   }
 
-  const cacheKey = `${year}_m${mm}`;
+  // Partial ranges get their own cache key so they never overwrite the full-period entry.
+  // The cutoff date is part of the key: a cache entry is only valid for the exact range
+  // it was fetched for, otherwise a still-fresh entry from yesterday would be compared
+  // against today's longer range across a midnight boundary.
+  const cacheKey = partial ? `${year}_m${mm}_sp${toDate}` : `${year}_m${mm}`;
+  const cached = await loadAdminCache(cacheKey);
+  if (cached && !cached.isExpired) {
+    return { categories: cached.categories, totals: cached.totals };
+  }
+
+  const result = await fetchAuctionResults({ fromDate, toDate });
+  await saveAdminCache(cacheKey, result.categories, result.totals);
+  return result;
+}
+
+/**
+ * Fetch auction results for a specific quarter within a year.
+ * @param {number} year
+ * @param {number} quarter — 0-3 (Q1-Q4)
+ */
+export async function fetchAuctionResultsForQuarter(year, quarter, { mirrorPartial = false } = {}) {
+  const startMonth = quarter * 3; // 0-based
+  const mm = String(startMonth + 1).padStart(2, '0');
+  const fromDate = `${year}-${mm}-01`;
+
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentQuarter = Math.floor(now.getMonth() / 3);
+  let toDate;
+  let partial = false;
+  if (year === currentYear && quarter === currentQuarter) {
+    // Current quarter: use today as cutoff
+    toDate = formatDate(now);
+    partial = true;
+  } else if (mirrorPartial && quarter === currentQuarter) {
+    // Previous-year baseline for the quarter currently in progress: stop at the same
+    // month/day so both sides cover an equal number of elapsed days.
+    const m = now.getMonth();
+    const lastDay = new Date(year, m + 1, 0).getDate();
+    const day = Math.min(now.getDate(), lastDay);
+    toDate = `${year}-${String(m + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    partial = true;
+  } else {
+    // Completed quarter: last day of its final month
+    const endMonth = startMonth + 2;
+    const lastDay = new Date(year, endMonth + 1, 0).getDate();
+    toDate = `${year}-${String(endMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+  }
+
+  // Partial ranges get their own cache key so they never overwrite the full-period entry.
+  // The cutoff date is part of the key — see fetchAuctionResultsForMonth.
+  const cacheKey = partial ? `${year}_q${quarter + 1}_sp${toDate}` : `${year}_q${quarter + 1}`;
   const cached = await loadAdminCache(cacheKey);
   if (cached && !cached.isExpired) {
     return { categories: cached.categories, totals: cached.totals };
@@ -241,11 +301,15 @@ export async function fetchAuctionResultsSamePeriod(year) {
   const now = new Date();
   const fromDate = `${year}-01-01`;
   const toMonth = String(now.getMonth() + 1).padStart(2, '0');
-  const toDay = String(now.getDate()).padStart(2, '0');
+  // Clamp to the target year's month length: 29 Feb does not exist in a non-leap year,
+  // so asking for it would send an invalid date to the API.
+  const lastDay = new Date(year, now.getMonth() + 1, 0).getDate();
+  const toDay = String(Math.min(now.getDate(), lastDay)).padStart(2, '0');
   const toDate = `${year}-${toMonth}-${toDay}`;
 
-  // Use a separate cache key to avoid overwriting full-year cache
-  const cacheKey = `${year}_sp`;
+  // Separate cache key (avoids overwriting the full-year cache), keyed on the exact
+  // cutoff so a still-fresh entry is never reused for a different range.
+  const cacheKey = `${year}_sp${toDate}`;
   const cached = await loadAdminCache(cacheKey);
   if (cached && !cached.isExpired) {
     return { categories: cached.categories, totals: cached.totals };

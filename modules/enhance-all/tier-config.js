@@ -8,8 +8,8 @@ export const TIER_CONFIG = {
       label: 'Städa',
       description: 'Strukturera och formatera',
       maxValuation: 3000,
-      model: 'claude-haiku-4-5',
-      maxTokens: 2000,
+      model: 'claude-haiku-5-5',
+      maxTokens: 2600,
       temperature: 0.1,
       features: {
         hook: false,
@@ -26,8 +26,8 @@ export const TIER_CONFIG = {
       label: 'Berika',
       description: 'Strukturera + kort kontext',
       maxValuation: 10000,
-      model: 'claude-sonnet-4-5',
-      makerContextModel: 'claude-opus-4-6',
+      model: 'claude-sonnet-5-5',
+      makerContextModel: 'claude-opus-5-5',
       maxTokens: 2000,
       temperature: 0.1,
       features: {
@@ -46,8 +46,8 @@ export const TIER_CONFIG = {
       label: 'Full',
       description: 'Komplett katalogisering',
       maxValuation: null,
-      model: 'claude-opus-4-6',
-      maxTokens: 3000,
+      model: 'claude-opus-5-5',
+      maxTokens: 5000, // Opus 5.5 always thinks (low effort); headroom for thinking + ~3000-token answer
       temperature: 0.1,
       features: {
         hook: false,
@@ -115,6 +115,7 @@ ABSOLUT FÖRBJUDET:
 - Hitta ALDRIG på detaljer som inte finns i indata. Om information saknas — utelämna den.
 - Använd ALDRIG subjektiva, säljande eller värderande ord: "fin", "vacker", "värdefull", "unik", "fantastisk", "elegant", "klassisk", "typisk", "autentisk", "raffinerad", "exklusiv", "gedigen", "påkostad", "kvalitativ", "förnäm", "underbar", "magnifik", "tidlös", "eftertraktad", "uppskattad", "eftersökt", "populär", "omtyckt", "högt värderad", "framstående", "betydande", "anmärkningsvärd".
 - Använd ALDRIG formuleringar som marknadsför: "intressant för samlare", "attraktiv", "sällsynt", "ett fint exemplar", "samlarobjekt", "i sin bästa form".
+- Beskriv ALDRIG användningsområden, placering eller scenarier: inget "passar i/till...", "kan användas som/för...", "gör sig fint...", "ett tillskott till hemmet". Beskrivningen anger vad föremålet ÄR — aldrig hur eller var det kan användas.
 - Använd ALDRIG retoriska grepp: frågor, utrop, lockande formuleringar.
 - Använd ALDRIG HTML-taggar i något fält.
 

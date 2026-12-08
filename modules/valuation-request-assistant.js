@@ -2,6 +2,8 @@
 // Valuation assistant for Auctionet valuation request pages
 // Analyzes customer-submitted images and descriptions, generates valuation emails
 
+import { escapeHTML } from './core/html-escape.js';
+
 export class ValuationRequestAssistant {
   constructor(apiManager) {
     this.apiManager = apiManager;
@@ -218,10 +220,17 @@ Svara i JSON:
 imageIndices är 0-baserade bildindex. Varje bild måste tillhöra exakt en grupp.`
     });
 
+    // background.js sanitizes 5-family requests (strips temperature, sets the
+    // right thinking mode per model). Opus 5.5 always thinks, so max_tokens
+    // leaves headroom for a short low-effort thinking block + the JSON answer.
     const callAPI = (model) => new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({
         type: 'anthropic-fetch',
-        body: { model, max_tokens: 400, temperature: 0.2, messages: [{ role: 'user', content }] }
+        body: {
+          model,
+          max_tokens: 1500,
+          messages: [{ role: 'user', content }]
+        }
       }, (response) => {
         if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
         if (!response?.success) return reject(new Error(response?.error || 'Klustring misslyckades'));
@@ -231,17 +240,17 @@ imageIndices är 0-baserade bildindex. Varje bild måste tillhöra exakt en grup
 
     let response;
     try {
-      response = await callAPI('claude-opus-4-6');
+      response = await callAPI('claude-opus-5-5');
     } catch (err) {
       if (err.message?.includes('Overloaded') || err.message?.includes('overloaded') || err.message?.includes('429')) {
         console.warn('[ValuationRequest] Opus overloaded — falling back to Sonnet for clustering');
-        response = await callAPI('claude-sonnet-4-5');
+        response = await callAPI('claude-sonnet-5-5');
       } else {
         throw err;
       }
     }
 
-    const text = response.data.content?.[0]?.text || '';
+    const text = response.data.content?.find?.(b => b?.type === 'text')?.text || '';
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('Kunde inte tolka klustringssvar');
 
@@ -274,8 +283,8 @@ imageIndices är 0-baserade bildindex. Varje bild måste tillhöra exakt en grup
     const groupsHTML = groups.map(g => `
       <div class="vr-cluster-group" data-group-id="${g.id}">
         <div class="vr-cluster-group__header">
-          <input class="vr-cluster-group__label" type="text" value="${this._escapeHTML(g.label)}" data-group-id="${g.id}">
-          <button class="vr-cluster-group__remove" data-group-id="${g.id}" title="Ta bort grupp">&times;</button>
+          <input class="vr-cluster-group__label" type="text" value="${escapeHTML(g.label)}" data-group-id="${g.id}">
+          <button class="vr-cluster-group__remove" type="button" data-group-id="${g.id}" aria-label="Ta bort grupp" title="Ta bort grupp">&times;</button>
         </div>
         <div class="vr-cluster-group__thumbs" data-group-id="${g.id}">
           ${thumbsHTML(g.imageIndices)}
@@ -288,7 +297,7 @@ imageIndices är 0-baserade bildindex. Varje bild måste tillhöra exakt en grup
         <div style="font-size: 13px; font-weight: 600; color: #333; margin-bottom: 6px;">
           AI har identifierat ${groups.length} föremål
         </div>
-        <div style="font-size: 11px; color: #888; margin-bottom: 10px;">
+        <div style="font-size: 11px; color: var(--aet-text-muted); margin-bottom: 10px;">
           Dra bilder mellan grupper om det behövs. Klicka "Värdera alla" när grupperingen stämmer.
         </div>
         <div id="vr-cluster-groups">
@@ -554,9 +563,9 @@ imageIndices är 0-baserade bildindex. Varje bild måste tillhöra exakt en grup
   async _callClaudeForValuation(images, groupLabel = null) {
     if (!this.apiManager.apiKey) throw new Error('API-nyckel saknas. Ange din Anthropic API-nyckel i tilläggets inställningar.');
 
-    // Use Opus 4.6 for valuation — much better at identifying specific models,
+    // Use Opus for valuation — much better at identifying specific models,
     // brands, and details from images compared to Sonnet
-    const model = 'claude-opus-4-6';
+    const model = 'claude-opus-5-5';
     const description = this.pageData.description || '(Ingen beskrivning angiven)';
 
     const systemPrompt = `Du är expert på värdering av antikviteter, konst, design och samlarprylar för Stadsauktion Sundsvall.
@@ -656,10 +665,17 @@ VIKTIGT — SÖKTERMER AVGÖR VÄRDERINGENS KVALITET:
 - För modellnamn: var specifik (t.ex. "Kröken", "Lamino", "Egg Chair", "DS Nautic" — inte bara "fåtölj")`
     });
 
+    // Opus 5.5 always thinks (low effort via background.js); 3000 tokens leaves
+    // room for thinking plus the ~1200-token JSON answer.
     const callValuationAPI = (m) => new Promise((resolve, reject) => {
       chrome.runtime.sendMessage({
         type: 'anthropic-fetch',
-        body: { model: m, max_tokens: 1200, temperature: 0.5, system: systemPrompt, messages: [{ role: 'user', content }] }
+        body: {
+          model: m,
+          max_tokens: 3000,
+          system: systemPrompt,
+          messages: [{ role: 'user', content }]
+        }
       }, (response) => {
         if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
         if (!response?.success) return reject(new Error(response?.error || 'Analys misslyckades'));
@@ -673,13 +689,13 @@ VIKTIGT — SÖKTERMER AVGÖR VÄRDERINGENS KVALITET:
     } catch (err) {
       if ((err.message?.includes('Overloaded') || err.message?.includes('overloaded') || err.message?.includes('429')) && model.includes('opus')) {
         console.warn('[ValuationRequest] Opus overloaded — falling back to Sonnet for valuation');
-        response = await callValuationAPI('claude-sonnet-4-5');
+        response = await callValuationAPI('claude-sonnet-5-5');
       } else {
         throw err;
       }
     }
 
-    const text = response.data.content?.[0]?.text || '';
+    const text = response.data.content?.find?.(b => b?.type === 'text')?.text || '';
     const jsonMatch = text.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('Kunde inte tolka svaret');
 
@@ -764,24 +780,11 @@ VIKTIGT — SÖKTERMER AVGÖR VÄRDERINGENS KVALITET:
           ? marketAnalysis.statistics.median
           : Math.round((marketLow + marketHigh) / 2);
 
-        // For sets (servis, bestick, etc.), market data already reflects the whole-lot price.
-        // Only multiply by numberOfLots for genuinely separate auction lots.
-        const numLots = result.numberOfLots || 1;
-        const isSet = result.isSet;
-
         const aiEstimate = result.estimatedValue;
 
-        if (isSet || numLots <= 1) {
-          // Set or single item — market median IS the total value
-          result.estimatedValuePerLot = this._roundValuation(marketMedian);
-          result.estimatedValuePerItem = result.estimatedValuePerLot;
-          result.estimatedValue = result.estimatedValuePerLot;
-        } else {
-          // Multiple separate lots — multiply
-          result.estimatedValuePerLot = this._roundValuation(marketMedian);
-          result.estimatedValuePerItem = result.estimatedValuePerLot;
-          result.estimatedValue = this._roundValuation(marketMedian * numLots);
-        }
+        // For sets (servis, bestick, etc.), market data already reflects the whole-lot price.
+        // Only multiply by numberOfLots for genuinely separate auction lots.
+        const { numLots, isSet } = this._applyMarketPriceToLots(result, marketMedian);
 
         result.marketDataUsed = true;
         result.marketSales = salesCount;
@@ -887,6 +890,30 @@ VIKTIGT — SÖKTERMER AVGÖR VÄRDERINGENS KVALITET:
     return Math.round(value / 100) * 100;
   }
 
+  /**
+   * Shared core of "apply a market price into a valuation result": given a representative
+   * market price (median or midpoint) and the lot/set shape of the item, sets
+   * estimatedValuePerLot/estimatedValuePerItem/estimatedValue on the target object.
+   * For sets (servis, bestick, etc.) or single lots, the market price IS the total value.
+   * For multiple separate lots, the price is multiplied by numberOfLots.
+   * Used identically by _enrichWithMarketData and _rerunMarketSearch — the two call sites
+   * that share this exact arithmetic (the group-rerun path uses a simpler, deliberately
+   * different computation and is left untouched, see _rerunGroupMarketSearch).
+   */
+  _applyMarketPriceToLots(target, marketPrice) {
+    const numLots = target.numberOfLots || 1;
+    const isSet = target.isSet;
+
+    target.estimatedValuePerLot = this._roundValuation(marketPrice);
+    target.estimatedValuePerItem = target.estimatedValuePerLot;
+    if (isSet || numLots <= 1) {
+      target.estimatedValue = target.estimatedValuePerLot;
+    } else {
+      target.estimatedValue = this._roundValuation(marketPrice * numLots);
+    }
+    return { numLots, isSet };
+  }
+
   // ─── Email Generation ─────────────────────────────────────────────────
 
   generateEmailText(result) {
@@ -906,6 +933,15 @@ VIKTIGT — SÖKTERMER AVGÖR VÄRDERINGENS KVALITET:
     }
   }
 
+  // Shared signature block — differs only in phone number format between languages.
+  static SIGNATURE_SV = `Stadsauktion Sundsvall
+Verkstadsgatan 4, 853 33 Sundsvall
+Telefon: 060 - 17 00 40`;
+
+  static SIGNATURE_EN = `Stadsauktion Sundsvall
+Verkstadsgatan 4, 853 33 Sundsvall
+Phone: +46 60 17 00 40`;
+
   _generateSwedishAcceptEmail(name, result) {
     return `Hej ${name},
 
@@ -922,9 +958,7 @@ Om du vill gå vidare är du välkommen att lämna in ditt föremål till oss. E
 Hör gärna av dig om du har frågor eller fler föremål du vill få värderade!
 
 Med vänliga hälsningar,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Telefon: 060 - 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_SV}`;
   }
 
   _generateSwedishRejectionEmail(name, result) {
@@ -939,9 +973,7 @@ Tyvärr bedömer vi att ditt föremål har ett för lågt uppskattat värde för
 Du är välkommen att höra av dig igen om du har andra föremål du skulle vilja få värderade.
 
 Med vänliga hälsningar,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Telefon: 060 - 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_SV}`;
   }
 
   _generateEnglishAcceptEmail(name, result) {
@@ -960,9 +992,7 @@ If you would like to proceed, you are welcome to bring your item to us. One of o
 Please don't hesitate to contact us if you have questions or more items you would like valued!
 
 Best regards,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Phone: +46 60 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_EN}`;
   }
 
   _generateEnglishRejectionEmail(name, result) {
@@ -977,9 +1007,7 @@ Unfortunately, based on our preliminary assessment from photos and description, 
 You are most welcome to contact us again if you have other items you would like valued.
 
 Best regards,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Phone: +46 60 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_EN}`;
   }
 
   _generateMultiObjectEmail(groupResults) {
@@ -1047,9 +1075,7 @@ ${actionText}
 Hör gärna av dig om du har frågor!
 
 Med vänliga hälsningar,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Telefon: 060 - 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_SV}`;
   }
 
   _generateEnglishMultiEmail(name, groupResults, totalValue, acceptableItems, lowItems) {
@@ -1104,9 +1130,7 @@ ${actionText}
 Please don't hesitate to contact us if you have questions!
 
 Best regards,
-Stadsauktion Sundsvall
-Verkstadsgatan 4, 853 33 Sundsvall
-Phone: +46 60 17 00 40`;
+${ValuationRequestAssistant.SIGNATURE_EN}`;
   }
 
   // ─── UI ───────────────────────────────────────────────────────────────
@@ -1130,7 +1154,7 @@ Phone: +46 60 17 00 40`;
       <p style="font-size: 13px; color: #666; margin-bottom: 12px;">
         Analyserar kundens bilder och beskrivning med hjälp av Auctionets marknadsdata.
       </p>
-      <div id="vr-image-count" style="font-size: 12px; color: #888; margin-bottom: 8px;">
+      <div id="vr-image-count" style="font-size: 12px; color: var(--aet-text-muted); margin-bottom: 8px;">
         ${this.pageData.imageUrls.length} bild(er)${this.pageData.imageUrls.length > 10 ? ' (max 10 analyseras)' : ''} · ${this.pageData.description ? 'Beskrivning finns' : 'Ingen beskrivning'}
       </div>
       <button id="vr-analyze-btn" class="btn btn-block btn-info" style="margin-bottom: 10px;">
@@ -1191,7 +1215,7 @@ Phone: +46 60 17 00 40`;
       results.style.display = 'block';
       results.innerHTML = `
         <div style="padding: 10px; background: #fff3e0; border-radius: 4px; font-size: 13px; color: #e65100;">
-          <strong>Analys misslyckades:</strong> ${this._escapeHTML(message)}
+          <strong>Analys misslyckades:</strong> ${escapeHTML(message)}
         </div>
       `;
     }
@@ -1230,10 +1254,10 @@ Phone: +46 60 17 00 40`;
     const valueHTML = result.tooLowForAuction
       ? `<div style="padding: 8px 12px; background: #fff3e0; border-radius: 4px; margin-bottom: 10px;">
            <div style="font-size: 14px; font-weight: 600; color: #e65100;">Under minimivärde för auktion</div>
-           <div style="font-size: 12px; color: #888; margin-top: 2px;">Uppskattat värde: ${(result.estimatedValue || 0).toLocaleString()} SEK</div>
+           <div style="font-size: 12px; color: var(--aet-text-muted); margin-top: 2px;">Uppskattat värde: ${(result.estimatedValue || 0).toLocaleString()} SEK</div>
          </div>`
       : `<div style="padding: 8px 12px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 4px; margin-bottom: 10px;">
-           <div style="font-size: 12px; color: #888;">Uppskattat värde</div>
+           <div style="font-size: 12px; color: var(--aet-text-muted);">Uppskattat värde</div>
            <div style="font-size: 20px; font-weight: 600; color: #333;">${result.estimatedValue.toLocaleString()} SEK</div>
            <div style="font-size: 11px; color: ${confColor}; margin-top: 2px;">${confLabel} säkerhet</div>
          </div>`;
@@ -1255,7 +1279,7 @@ Phone: +46 60 17 00 40`;
     // Object description
     const descHTML = result.briefDescription
       ? `<div style="font-size: 13px; color: #555; margin-bottom: 10px; padding: 6px 10px; background: #f8f9fa; border-radius: 4px;">
-           <strong>${this._escapeHTML(result.objectType)}:</strong> ${this._escapeHTML(result.briefDescription)}
+           <strong>${escapeHTML(result.objectType)}:</strong> ${escapeHTML(result.briefDescription)}
          </div>`
       : '';
 
@@ -1264,16 +1288,16 @@ Phone: +46 60 17 00 40`;
     const verifyLink = verifyQuery
       ? `<a href="https://auctionet.com/sv/search?is=ended&q=${encodeURIComponent(verifyQuery)}" target="_blank" style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #006ccc; margin-bottom: 10px; text-decoration: none;">
            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-           Se sålda objekt på Auctionet.com <span style="color: #888;">(${this._escapeHTML(verifyQuery)})</span>
+           Se sålda objekt på Auctionet.com <span style="color: var(--aet-text-muted);">(${escapeHTML(verifyQuery)})</span>
          </a>`
       : '';
 
     // Search query editor for manual refinement
     const searchEditorHTML = `
       <div style="margin-top: 4px; margin-bottom: 12px;">
-        <label style="font-size: 11px; color: #888; display: block; margin-bottom: 3px;">Sökfråga för marknadsdata:</label>
+        <label style="font-size: 11px; color: var(--aet-text-muted); display: block; margin-bottom: 3px;">Sökfråga för marknadsdata:</label>
         <div style="display: flex; gap: 6px;">
-          <input id="vr-search-query" type="text" value="${this._escapeHTML(verifyQuery)}"
+          <input id="vr-search-query" type="text" value="${escapeHTML(verifyQuery)}"
                  style="flex: 1; padding: 4px 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 12px;">
           <button id="vr-reanalyze-btn" class="btn btn-small"
                   style="white-space: nowrap; font-size: 12px;">Sök igen</button>
@@ -1294,7 +1318,7 @@ Phone: +46 60 17 00 40`;
         <label style="font-size: 12px; font-weight: 600; color: #555; display: block; margin-bottom: 4px;">
           E-posttext (redigera vid behov):
         </label>
-        <textarea id="vr-email-text" style="width: 100%; min-height: 200px; padding: 10px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px; font-family: inherit; resize: vertical; line-height: 1.5;">${this._escapeHTML(emailText)}</textarea>
+        <textarea id="vr-email-text" style="width: 100%; min-height: 200px; padding: 10px; border: 1px solid #ced4da; border-radius: 4px; font-size: 13px; font-family: inherit; resize: vertical; line-height: 1.5;">${escapeHTML(emailText)}</textarea>
       </div>
 
       <div style="display: flex; gap: 8px; margin-top: 10px;">
@@ -1371,7 +1395,7 @@ Phone: +46 60 17 00 40`;
             </div>
             <div class="vr-group-result__info">
               <div class="vr-group-result__top">
-                <span class="vr-group-result__label">${idx + 1}. ${this._escapeHTML(r.groupLabel || r.objectType || 'Föremål')}</span>
+                <span class="vr-group-result__label">${idx + 1}. ${escapeHTML(r.groupLabel || r.objectType || 'Föremål')}</span>
                 <span class="vr-group-result__price${lowClass}">${(r.estimatedValue || 0).toLocaleString()} kr</span>
               </div>
               <div class="vr-group-result__meta">
@@ -1381,7 +1405,7 @@ Phone: +46 60 17 00 40`;
                 ${verifyQuery ? `<a href="https://auctionet.com/sv/search?is=ended&q=${encodeURIComponent(verifyQuery)}" target="_blank" class="vr-group-result__link">Sålda</a>` : ''}
               </div>
               <div class="vr-group-result__search-row">
-                <input type="text" value="${this._escapeHTML(verifyQuery)}"
+                <input type="text" value="${escapeHTML(verifyQuery)}"
                        class="vr-group-search-input" data-group-idx="${idx}">
                 <button class="vr-group-reanalyze" data-group-idx="${idx}">Sök</button>
               </div>
@@ -1397,8 +1421,8 @@ Phone: +46 60 17 00 40`;
       ${groupCardsHTML}
 
       <div style="margin-top: 8px;">
-        <label style="font-size: 11px; font-weight: 600; color: #888; display: block; margin-bottom: 3px;">E-post:</label>
-        <textarea id="vr-email-text" style="width: 100%; min-height: 180px; padding: 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 12px; font-family: inherit; resize: vertical; line-height: 1.4;">${this._escapeHTML(emailText)}</textarea>
+        <label style="font-size: 11px; font-weight: 600; color: var(--aet-text-muted); display: block; margin-bottom: 3px;">E-post:</label>
+        <textarea id="vr-email-text" style="width: 100%; min-height: 180px; padding: 8px; border: 1px solid #ced4da; border-radius: 4px; font-size: 12px; font-family: inherit; resize: vertical; line-height: 1.4;">${escapeHTML(emailText)}</textarea>
       </div>
 
       <div style="display: flex; gap: 6px; margin-top: 8px;">
@@ -1422,6 +1446,49 @@ Phone: +46 60 17 00 40`;
     if (assistant) {
       setTimeout(() => assistant.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     }
+  }
+
+  /**
+   * Shared UI helper: show/hide a feedback element with a color and message.
+   * Used by both the single-item and per-group market-search rerun handlers,
+   * which otherwise show near-identical status/error messages.
+   */
+  _setFeedback(feedback, color, text) {
+    if (!feedback) return;
+    feedback.style.display = 'block';
+    feedback.style.color = color;
+    feedback.textContent = text;
+  }
+
+  /**
+   * Shared pipeline: validate a search query, run it against the Auctionet API,
+   * and analyze the resulting market data. Returns { analysis, searchResult } on
+   * success, or null if the query was too short (feedback already shown) or no
+   * results/analysis were found (feedback NOT shown — caller decides the message,
+   * since single-item and group rerun use different wording here).
+   * Throws on API errors — caller is responsible for catch + feedback.
+   */
+  async _searchAndAnalyzeMarket(query, objectType, searchLabel, feedback) {
+    if (query.length < 2) {
+      this._setFeedback(feedback, '#e65100', 'Ange minst 2 tecken.');
+      return null;
+    }
+
+    const auctionetAPI = this.apiManager.auctionetAPI;
+    const searchResult = await auctionetAPI.searchAuctionResults(query, searchLabel);
+
+    if (searchResult?.soldItems?.length > 0) {
+      const analysis = await auctionetAPI.analyzeMarketData(
+        searchResult.soldItems,
+        query,
+        objectType || '',
+        searchResult.totalEntries
+      );
+      if (analysis?.priceRange) {
+        return { analysis, searchResult };
+      }
+    }
+    return null;
   }
 
   _attachGroupSearchHandlers(groupResults, images) {
@@ -1451,64 +1518,45 @@ Phone: +46 60 17 00 40`;
 
     const query = input.value.trim();
     if (query.length < 2) {
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = 'Ange minst 2 tecken.';
-      }
+      this._setFeedback(feedback, '#e65100', 'Ange minst 2 tecken.');
       return;
     }
 
     if (btn) { btn.disabled = true; btn.textContent = 'Söker...'; }
-    if (feedback) {
-      feedback.style.display = 'block';
-      feedback.style.color = '#006ccc';
-      feedback.textContent = `Söker "${query}"...`;
-    }
+    this._setFeedback(feedback, '#006ccc', `Söker "${query}"...`);
 
     try {
-      const auctionetAPI = this.apiManager.auctionetAPI;
-      const searchResult = await auctionetAPI.searchAuctionResults(query, `Group ${groupIdx + 1} search: ${query}`);
+      const found = await this._searchAndAnalyzeMarket(
+        query,
+        groupResults[groupIdx].objectType,
+        `Group ${groupIdx + 1} search: ${query}`,
+        feedback
+      );
 
-      if (searchResult?.soldItems?.length > 0) {
-        const analysis = await auctionetAPI.analyzeMarketData(
-          searchResult.soldItems, query,
-          groupResults[groupIdx].objectType || '',
-          searchResult.totalEntries
-        );
+      if (found) {
+        const { analysis, searchResult } = found;
+        const mid = Math.round((analysis.priceRange.low + analysis.priceRange.high) / 2);
+        groupResults[groupIdx].estimatedValue = this._roundValuation(mid);
+        groupResults[groupIdx].marketDataUsed = true;
+        groupResults[groupIdx].marketSales = analysis.aiFilteredCount || searchResult.soldItems.length;
+        groupResults[groupIdx].marketRange = analysis.priceRange;
+        groupResults[groupIdx].marketQuery = query;
+        groupResults[groupIdx].confidence = Math.min(0.9, analysis.confidence || 0.6);
+        groupResults[groupIdx].tooLowForAuction = groupResults[groupIdx].estimatedValue < 300;
 
-        if (analysis?.priceRange) {
-          const mid = Math.round((analysis.priceRange.low + analysis.priceRange.high) / 2);
-          groupResults[groupIdx].estimatedValue = this._roundValuation(mid);
-          groupResults[groupIdx].marketDataUsed = true;
-          groupResults[groupIdx].marketSales = analysis.aiFilteredCount || searchResult.soldItems.length;
-          groupResults[groupIdx].marketRange = analysis.priceRange;
-          groupResults[groupIdx].marketQuery = query;
-          groupResults[groupIdx].confidence = Math.min(0.9, analysis.confidence || 0.6);
-          groupResults[groupIdx].tooLowForAuction = groupResults[groupIdx].estimatedValue < 300;
+        // Update total
+        const totalValue = groupResults.reduce((sum, r) => sum + (r.estimatedValue || 0), 0);
+        this.valuationResult.estimatedValue = totalValue;
 
-          // Update total
-          const totalValue = groupResults.reduce((sum, r) => sum + (r.estimatedValue || 0), 0);
-          this.valuationResult.estimatedValue = totalValue;
-
-          this._renderMultiGroupResults(groupResults, images);
-          return;
-        }
+        this._renderMultiGroupResults(groupResults, images);
+        return;
       }
 
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = `Inga resultat för "${query}".`;
-      }
+      this._setFeedback(feedback, '#e65100', `Inga resultat för "${query}".`);
       if (btn) { btn.disabled = false; btn.textContent = 'Sök igen'; }
     } catch (error) {
       console.error('[ValuationRequest] Group re-search failed:', error);
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = 'Sökning misslyckades.';
-      }
+      this._setFeedback(feedback, '#e65100', 'Sökning misslyckades.');
       if (btn) { btn.disabled = false; btn.textContent = 'Sök igen'; }
     }
   }
@@ -1575,11 +1623,7 @@ Phone: +46 60 17 00 40`;
 
     const query = input.value.trim();
     if (query.length < 2) {
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = 'Ange minst 2 tecken.';
-      }
+      this._setFeedback(feedback, '#e65100', 'Ange minst 2 tecken.');
       return;
     }
 
@@ -1588,72 +1632,47 @@ Phone: +46 60 17 00 40`;
       btn.disabled = true;
       btn.textContent = 'Söker...';
     }
-    if (feedback) {
-      feedback.style.display = 'block';
-      feedback.style.color = '#006ccc';
-      feedback.textContent = `Söker "${query}" på Auctionet...`;
-    }
+    this._setFeedback(feedback, '#006ccc', `Söker "${query}" på Auctionet...`);
 
     try {
       // Call searchAuctionResults directly to bypass formatArtistForSearch
       // which wraps multi-word strings as a single phrase ("Robert Högfeldt print")
       // instead of individual required terms ("Robert" "Högfeldt" "print").
-      const auctionetAPI = this.apiManager.auctionetAPI;
-      const searchResult = await auctionetAPI.searchAuctionResults(query, `Manual valuation search: ${query}`);
+      const found = await this._searchAndAnalyzeMarket(
+        query,
+        this.valuationResult.objectType,
+        `Manual valuation search: ${query}`,
+        feedback
+      );
 
-      if (searchResult && searchResult.soldItems && searchResult.soldItems.length > 0) {
-        // Analyze the market data to get proper price ranges
-        const marketAnalysis = await auctionetAPI.analyzeMarketData(
-          searchResult.soldItems,
-          query, // artistName placeholder
-          this.valuationResult.objectType || '',
-          searchResult.totalEntries
-        );
+      if (found) {
+        const { analysis: marketAnalysis, searchResult } = found;
+        const marketLow = marketAnalysis.priceRange.low;
+        const marketHigh = marketAnalysis.priceRange.high;
+        const marketMid = Math.round((marketLow + marketHigh) / 2);
 
-        if (marketAnalysis && marketAnalysis.priceRange) {
-          const marketLow = marketAnalysis.priceRange.low;
-          const marketHigh = marketAnalysis.priceRange.high;
-          const marketMid = Math.round((marketLow + marketHigh) / 2);
-          const numLots = this.valuationResult.numberOfLots || 1;
-          const isSet = this.valuationResult.isSet;
+        this._applyMarketPriceToLots(this.valuationResult, marketMid);
+        this.valuationResult.marketDataUsed = true;
+        this.valuationResult.marketSales = marketAnalysis.aiFilteredCount || searchResult.soldItems.length;
+        this.valuationResult.marketRange = { low: marketLow, high: marketHigh };
+        this.valuationResult.marketQuery = query;
+        this.valuationResult.confidence = Math.min(0.9, marketAnalysis.confidence || 0.6);
+        this.valuationResult.tooLowForAuction = this.valuationResult.estimatedValuePerLot < 300;
 
-          this.valuationResult.estimatedValuePerLot = this._roundValuation(marketMid);
-          this.valuationResult.estimatedValuePerItem = this.valuationResult.estimatedValuePerLot;
-          if (isSet || numLots <= 1) {
-            this.valuationResult.estimatedValue = this.valuationResult.estimatedValuePerLot;
-          } else {
-            this.valuationResult.estimatedValue = this._roundValuation(marketMid * numLots);
-          }
-          this.valuationResult.marketDataUsed = true;
-          this.valuationResult.marketSales = marketAnalysis.aiFilteredCount || searchResult.soldItems.length;
-          this.valuationResult.marketRange = { low: marketLow, high: marketHigh };
-          this.valuationResult.marketQuery = query;
-          this.valuationResult.confidence = Math.min(0.9, marketAnalysis.confidence || 0.6);
-          this.valuationResult.tooLowForAuction = this.valuationResult.estimatedValuePerLot < 300;
-
-          // Re-render everything with updated data
-          this._renderResults(this.valuationResult);
-          return;
-        }
+        // Re-render everything with updated data
+        this._renderResults(this.valuationResult);
+        return;
       }
 
       // No results — show feedback but keep current valuation
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = `Inga jämförbara resultat för "${query}". Värderingen behålls.`;
-      }
+      this._setFeedback(feedback, '#e65100', `Inga jämförbara resultat för "${query}". Värderingen behålls.`);
       if (btn) {
         btn.disabled = false;
         btn.textContent = 'Sök igen';
       }
     } catch (error) {
       console.error('[ValuationRequest] Re-search failed:', error);
-      if (feedback) {
-        feedback.style.display = 'block';
-        feedback.style.color = '#e65100';
-        feedback.textContent = 'Sökning misslyckades. Försök igen.';
-      }
+      this._setFeedback(feedback, '#e65100', 'Sökning misslyckades. Försök igen.');
       if (btn) {
         btn.disabled = false;
         btn.textContent = 'Sök igen';
@@ -1678,11 +1697,5 @@ Phone: +46 60 17 00 40`;
     } catch (e) {
       // Non-critical
     }
-  }
-
-  _escapeHTML(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
   }
 }

@@ -15,7 +15,7 @@ import {
 } from './modules/analytics/ai-insights.js';
 import {
   fetchAuctionResultsWithCache, fetchAuctionResultsSamePeriod,
-  fetchAuctionResultsForMonth,
+  fetchAuctionResultsForMonth, fetchAuctionResultsForQuarter,
   computeAdminTotals, computeAdminYoY, buildAdminCategoryMap,
 } from './modules/analytics/auction-results-scraper.js';
 import { DashboardAPI } from './modules/dashboard-api.js';
@@ -80,6 +80,7 @@ let adminYoY = null;        // computeAdminYoY() result
 let adminCategoryMap = null; // Map<parentName, aggregated admin data>
 let adminLoadedYear = null;  // Which year admin data was last fetched for
 let adminLoadedMonth = undefined; // Which month (null=all, 0-11=specific), undefined=not loaded
+let adminLoadedQuarter = undefined; // Which quarter (null=all, 0-3=specific), undefined=not loaded
 let adminLoading = false;    // True while admin data is being fetched
 let dashboardAPI = null;     // DashboardAPI instance (null if token not configured)
 let dashboardData = null;    // Last fetched dashboard data
@@ -176,12 +177,13 @@ async function init() {
   });
 
   filters.onChange(async (f) => {
-    const needsAdminRefresh = (f.year !== adminLoadedYear || f.month !== adminLoadedMonth)
+    const needsAdminRefresh = (f.year !== adminLoadedYear || f.month !== adminLoadedMonth || f.quarter !== adminLoadedQuarter)
       && ownCompanyId != null && currentCompanyId === ownCompanyId;
 
     if (needsAdminRefresh) {
       adminLoadedYear = null;
       adminLoadedMonth = undefined;
+      adminLoadedQuarter = undefined;
       adminLoading = true;
     }
 
@@ -221,32 +223,41 @@ async function loadAdminData() {
   const isOwnHouse = ownCompanyId != null && currentCompanyId === ownCompanyId;
   if (!isOwnHouse) {
     adminData = null; adminTotals = null; adminYoY = null; adminCategoryMap = null;
-    adminLoadedYear = null; adminLoadedMonth = undefined;
+    adminLoadedYear = null; adminLoadedMonth = undefined; adminLoadedQuarter = undefined;
     return;
   }
 
   const year = filters.year || new Date().getFullYear();
   const month = filters.month; // null = all months, 0-11 = specific
+  const quarter = filters.quarter; // null = all quarters, 0-3 = specific
 
-  // Skip if already loaded for this year+month combination
-  if (adminLoadedYear === year && adminLoadedMonth === month) return;
+  // Skip if already loaded for this year+month+quarter combination
+  if (adminLoadedYear === year && adminLoadedMonth === month && adminLoadedQuarter === quarter) return;
 
   adminLoading = true;
   try {
     const currentYear = new Date().getFullYear();
 
-    // Fetch current period data (month-specific or full year)
+    // Fetch current period data (month-specific, quarter-specific, or full year)
     const current = month != null
       ? await fetchAuctionResultsForMonth(year, month)
-      : await fetchAuctionResultsWithCache(year);
+      : quarter != null
+        ? await fetchAuctionResultsForQuarter(year, quarter)
+        : await fetchAuctionResultsWithCache(year);
     adminData = { current };
     adminTotals = computeAdminTotals(current);
     adminCategoryMap = buildAdminCategoryMap(current);
 
     // YoY: compare same period in previous year
+    // mirrorPartial truncates the previous-year range to the same elapsed days when the
+    // selected period is still in progress, so we never compare a partial month/quarter
+    // against a complete one.
     let previous;
+    const selectedIsCurrentYear = year === currentYear;
     if (month != null) {
-      previous = await fetchAuctionResultsForMonth(year - 1, month);
+      previous = await fetchAuctionResultsForMonth(year - 1, month, { mirrorPartial: selectedIsCurrentYear });
+    } else if (quarter != null) {
+      previous = await fetchAuctionResultsForQuarter(year - 1, quarter, { mirrorPartial: selectedIsCurrentYear });
     } else if (year === currentYear) {
       previous = await fetchAuctionResultsSamePeriod(year - 1);
     } else {
@@ -256,9 +267,10 @@ async function loadAdminData() {
     adminYoY = computeAdminYoY(adminTotals, computeAdminTotals(previous));
     adminLoadedYear = year;
     adminLoadedMonth = month;
+    adminLoadedQuarter = quarter;
   } catch {
     adminData = null; adminTotals = null; adminYoY = null; adminCategoryMap = null;
-    adminLoadedYear = null; adminLoadedMonth = undefined;
+    adminLoadedYear = null; adminLoadedMonth = undefined; adminLoadedQuarter = undefined;
   } finally {
     adminLoading = false;
   }
@@ -271,6 +283,7 @@ async function loadCompany(companyId, forceRefresh = false, forceIncremental = f
   companySelect.value = companyId;
   adminLoadedYear = null; // Force admin data re-fetch for new company
   adminLoadedMonth = undefined;
+  adminLoadedQuarter = undefined;
 
   if (!forceRefresh && !forceIncremental) {
     const cached = await loadCache(companyId);
@@ -315,9 +328,25 @@ function initFilters() {
   const years = getAvailableYears(allItems);
   const currentYear = new Date().getFullYear();
   filters.setYear(years.includes(currentYear) ? currentYear : years[0]);
+  filters.setQuarter(null);
   filters.setMonth(null);
   filters.setCategoryId(null);
   filters.setPriceRange(null);
+}
+
+/**
+ * True when the selected period has not started yet (e.g. October while it is
+ * still September). Such a period has zero sales by definition, so any YoY
+ * against it would read as a meaningless -100%.
+ */
+function isFuturePeriod(f, now = new Date()) {
+  const currentYear = now.getFullYear();
+  if (f.year > currentYear) return true;
+  if (f.year < currentYear) return false;
+
+  if (f.month != null) return f.month > now.getMonth();
+  if (f.quarter != null) return f.quarter > Math.floor(now.getMonth() / 3);
+  return false;
 }
 
 // ─── Sidebar ──────────────────────────────────────────────
@@ -329,13 +358,13 @@ function renderSidebar() {
   const years = getAvailableYears(allItems);
 
   // Categories with counts (for current year + month only, not price-filtered)
-  const catFilterItems = filterItems(allItems, { year: f.year, month: f.month });
+  const catFilterItems = filterItems(allItems, { year: f.year, quarter: f.quarter, month: f.month });
   const categories = computeCategoryBreakdown(catFilterItems);
 
   sidebar.innerHTML = '';
 
   // ── Active filter bar (always at the very top)
-  const hasFilters = f.month != null || f.categoryId != null || f.priceRange != null;
+  const hasFilters = f.quarter != null || f.month != null || f.categoryId != null || f.priceRange != null;
   if (hasFilters) {
     const filterBar = document.createElement('div');
     filterBar.className = 'ad-sb-filter-bar';
@@ -343,6 +372,7 @@ function renderSidebar() {
     const summary = document.createElement('div');
     summary.className = 'ad-sb-filter-bar__summary';
     const parts = [];
+    if (f.quarter != null) parts.push(`Q${f.quarter + 1}`);
     if (f.month != null) parts.push(MONTH_NAMES[f.month]);
     if (f.categoryId != null) parts.push(getCategoryName(f.categoryId));
     if (f.priceRange != null) {
@@ -375,15 +405,41 @@ function renderSidebar() {
   yearSec.appendChild(yearGrid);
   sidebar.appendChild(yearSec);
 
+  // ── Quarter section
+  const quarterSec = mkSection('KVARTAL', 'Kvartal');
+  const quarterGrid = document.createElement('div');
+  quarterGrid.className = 'ad-sb-quarter-grid';
+  for (let q = 0; q < 4; q++) {
+    const btn = document.createElement('button');
+    const isFuture = isFuturePeriod({ year: f.year, quarter: q });
+    btn.className = `ad-sb-btn${q === f.quarter ? ' ad-sb-btn--active' : ''}`;
+    btn.textContent = `Q${q + 1}`;
+    if (isFuture) {
+      btn.disabled = true;
+      btn.title = 'Perioden har inte börjat än';
+    } else {
+      btn.addEventListener('click', () => filters.setQuarter(filters.quarter === q ? null : q));
+    }
+    quarterGrid.appendChild(btn);
+  }
+  quarterSec.appendChild(quarterGrid);
+  sidebar.appendChild(quarterSec);
+
   // ── Month section
   const monthSec = mkSection('MANAD', 'Månad');
   const monthGrid = document.createElement('div');
   monthGrid.className = 'ad-sb-month-grid';
   for (let m = 0; m < 12; m++) {
     const btn = document.createElement('button');
+    const isFuture = isFuturePeriod({ year: f.year, month: m });
     btn.className = `ad-sb-btn${m === f.month ? ' ad-sb-btn--active' : ''}`;
     btn.textContent = MONTH_NAMES[m];
-    btn.addEventListener('click', () => filters.setMonth(filters.month === m ? null : m));
+    if (isFuture) {
+      btn.disabled = true;
+      btn.title = 'Perioden har inte börjat än';
+    } else {
+      btn.addEventListener('click', () => filters.setMonth(filters.month === m ? null : m));
+    }
     monthGrid.appendChild(btn);
   }
   monthSec.appendChild(monthGrid);
@@ -446,11 +502,49 @@ function mkSection(id, title) {
 
 // ─── AI Insights ─────────────────────────────────────────
 
+/**
+ * Describe, in Swedish, exactly which date range the YoY figures compare.
+ * Mirrors the branching in renderDashboard()/runAIAnalysis() so the AI is never
+ * told a partial period was compared against a complete one.
+ */
+function describeComparisonPeriod(f, now = new Date()) {
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const currentQuarter = Math.floor(currentMonth / 3);
+  const prev = f.year - 1;
+  const today = `${MONTH_NAMES[currentMonth]} ${now.getDate()}`;
+
+  if (isFuturePeriod(f, now)) {
+    return 'vald period har inte börjat än — ingen jämförelse görs (fältet "yoy" är null)';
+  }
+
+  if (f.month != null) {
+    const name = MONTH_NAMES[f.month];
+    if (f.year === currentYear && f.month === currentMonth) {
+      return `${name} 1–${now.getDate()} ${f.year} mot ${name} 1–${now.getDate()} ${prev} (pågående månad, lika många dagar på båda sidor)`;
+    }
+    return `hela ${name} ${f.year} mot hela ${name} ${prev}`;
+  }
+
+  if (f.quarter != null) {
+    const q = `Q${f.quarter + 1}`;
+    if (f.year === currentYear && f.quarter === currentQuarter) {
+      return `${q} ${f.year} fram till ${today} mot ${q} ${prev} fram till ${today} (pågående kvartal, lika många dagar på båda sidor)`;
+    }
+    return `hela ${q} ${f.year} mot hela ${q} ${prev}`;
+  }
+
+  if (f.year === currentYear) {
+    return `1 jan–${today} ${f.year} mot 1 jan–${today} ${prev} (pågående år, lika många dagar på båda sidor)`;
+  }
+  return `hela ${f.year} mot hela ${prev}`;
+}
+
 async function runAIAnalysis(forceRefresh = false) {
   if (allItems.length === 0) return;
 
   const f = filters.getFilters();
-  const filterKey = { year: f.year, month: f.month, categoryId: f.categoryId, priceMin: f.priceRange?.min, priceMax: f.priceRange?.max };
+  const filterKey = { year: f.year, quarter: f.quarter, month: f.month, categoryId: f.categoryId, priceMin: f.priceRange?.min, priceMax: f.priceRange?.max };
 
   // Show loading state in both summary card and full panel
   const existingSummary = $('ai-summary-card');
@@ -480,27 +574,27 @@ async function runAIAnalysis(forceRefresh = false) {
 
     // For AI: compute same-period YoY to avoid misleading comparisons
     const currentYear = new Date().getFullYear();
+    const futurePeriod = isFuturePeriod(f);
     let prevKpis, yoy;
-    if (f.month != null) {
-      // Specific month selected — compare that month across years
-      const prevItems = filterItems(allItems, { ...f, year: f.year - 1 });
-      prevKpis = computeKPIs(prevItems);
-      yoy = computeYoY(kpis, prevKpis);
-    } else if (f.year === currentYear) {
-      // Current year, no month filter — compare Jan 1 to today in both years
+    if (f.year === currentYear) {
+      // Current year — mirror the elapsed part of the selected period (year, quarter
+      // or month) onto both sides, so a period still in progress is never compared
+      // against a complete one a year earlier.
       const currSamePeriod = filterItemsSamePeriod(allItems, f.year, f);
       const prevSamePeriod = filterItemsSamePeriod(allItems, f.year - 1, f);
       const currKpisYoY = computeKPIs(currSamePeriod);
       prevKpis = computeKPIs(prevSamePeriod);
-      yoy = prevKpis.count > 0 ? computeYoY(currKpisYoY, prevKpis) : null;
+      // A period that has not started has no sales, so a comparison would read -100%.
+      yoy = (!futurePeriod && prevKpis.count > 0) ? computeYoY(currKpisYoY, prevKpis) : null;
     } else {
-      // Historical year — full year comparison is fine
+      // Historical period — both sides are complete, so a direct comparison is fair
       const prevItems = filterItems(allItems, { ...f, year: f.year - 1 });
       prevKpis = computeKPIs(prevItems);
       yoy = computeYoY(kpis, prevKpis);
     }
 
     const activeFilters = [];
+    if (f.quarter != null) activeFilters.push(`Kvartal: Q${f.quarter + 1}`);
     if (f.month != null) activeFilters.push(`Månad: ${MONTH_NAMES[f.month]}`);
     if (f.categoryId != null) activeFilters.push(`Kategori: ${getCategoryName(f.categoryId)}`);
     if (f.priceRange) activeFilters.push(`Pris: ${f.priceRange.min}–${f.priceRange.max}`);
@@ -510,6 +604,7 @@ async function runAIAnalysis(forceRefresh = false) {
       priceDist, pricePoints, categories, netRevenue, grossRevenue, isOwnHouse,
       activeFilters: activeFilters.length > 0 ? activeFilters : null,
       adminTotals, adminCategories: adminData?.current?.categories,
+      comparisonPeriod: describeComparisonPeriod(f),
     });
 
     const insights = await generateInsights(summary, currentCompanyId, filterKey);
@@ -542,11 +637,12 @@ function renderDashboard() {
   const monthly = computeMonthlyData(allItems, f.year);
   const kpis = computeKPIs(items);
 
-  // Same-period YoY: for current year without month filter, compare exact same date range
+  // Same-period YoY: for the current year, mirror the elapsed part of the selected
+  // period (year, quarter or month) onto both sides. A period still in progress must
+  // never be compared against the complete period a year earlier.
   const currentYear = new Date().getFullYear();
   let prevItems, yoyCurrentItems;
-  if (f.year === currentYear && f.month == null) {
-    // Compare Jan 1–today in both years for fair partial-month comparison
+  if (f.year === currentYear) {
     yoyCurrentItems = filterItemsSamePeriod(allItems, f.year, f);
     prevItems = filterItemsSamePeriod(allItems, f.year - 1, f);
   } else {
@@ -554,7 +650,8 @@ function renderDashboard() {
     prevItems = filterItems(allItems, { ...f, year: f.year - 1 });
   }
   const prevKpis = computeKPIs(prevItems);
-  const yoy = computeYoY(computeKPIs(yoyCurrentItems), prevKpis);
+  // A period that has not started has no sales, so a comparison would read -100%.
+  const yoy = isFuturePeriod(f) ? null : computeYoY(computeKPIs(yoyCurrentItems), prevKpis);
   const priceDist = computePriceDistribution(items);
   const categories = computeCategoryBreakdown(items);
 
@@ -568,7 +665,7 @@ function renderDashboard() {
   generateNugget(kpis, yoy, items, f);
 
   // AI summary card (right after KPIs for visibility)
-  const filterKey = { year: f.year, month: f.month, categoryId: f.categoryId, priceMin: f.priceRange?.min, priceMax: f.priceRange?.max };
+  const filterKey = { year: f.year, quarter: f.quarter, month: f.month, categoryId: f.categoryId, priceMin: f.priceRange?.min, priceMax: f.priceRange?.max };
   const cachedInsights = getCachedInsights(currentCompanyId, filterKey);
   if (cachedInsights) {
     container.appendChild(renderInsightsSummaryCard({ insights: cachedInsights }));
@@ -594,7 +691,7 @@ function renderDashboard() {
   container.appendChild(renderTopItems(items));
 
   // Yearly prediction (only for current year, no month/category/price filter)
-  if (f.year === currentYear && f.month == null && f.categoryId == null && f.priceRange == null) {
+  if (f.year === currentYear && f.month == null && f.quarter == null && f.categoryId == null && f.priceRange == null) {
     const prediction = renderPrediction(monthly, kpis);
     if (prediction) container.appendChild(prediction);
   }
@@ -666,8 +763,13 @@ function createSparkline(data, formatFn) {
   wrapper.appendChild(svg);
   wrapper.appendChild(tooltip);
 
+  // The svg's rect is invariant while the cursor stays inside the wrapper —
+  // measure once per hover session instead of on every mousemove
+  let hoverRect = null;
+  wrapper.addEventListener('mouseenter', () => { hoverRect = svg.getBoundingClientRect(); });
+
   wrapper.addEventListener('mousemove', e => {
-    const rect = svg.getBoundingClientRect();
+    const rect = hoverRect || (hoverRect = svg.getBoundingClientRect());
     const pctX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const svgX = pctX * w;
 
@@ -690,10 +792,12 @@ function createSparkline(data, formatFn) {
     const valStr = formatFn ? formatFn(coords[idx].val) : fmt(coords[idx].val);
     tooltip.textContent = `${MONTH_NAMES[idx]}: ${valStr}`;
     tooltip.style.display = 'block';
-    tooltip.style.left = `${pctX * 100}%`;
+    // Clamp so the centered tooltip can't spill past the KPI card edges
+    tooltip.style.left = `${Math.max(12, Math.min(88, pctX * 100))}%`;
   });
 
   wrapper.addEventListener('mouseleave', () => {
+    hoverRect = null;
     vLine.style.display = 'none';
     dot.style.display = 'none';
     tooltip.style.display = 'none';
@@ -864,7 +968,7 @@ function renderChartsRow(monthly, priceDist, f, items) {
   for (let i = 0; i < 12; i++) {
     const m = monthly[i];
     const pct = (m.count / maxCount * 100).toFixed(1);
-    const isActive = f.month === i;
+    const isActive = f.month === i || (f.quarter != null && Math.floor(i / 3) === f.quarter);
     const tooltipText = m.count > 0
       ? `${MONTH_NAMES[i]}: ${fmt(m.count)} st, ${fmtSEK(m.revenue)}, snitt ${fmtSEK(m.avgPrice)}`
       : `${MONTH_NAMES[i]}: inga föremål`;
@@ -1228,8 +1332,8 @@ async function generateNugget(kpis, yoy, items, f) {
       chrome.runtime.sendMessage({
         type: 'anthropic-fetch',
         body: {
-          model: 'claude-haiku-4-5-20251001',
-          max_tokens: 300,
+          model: 'claude-haiku-5-5',
+          max_tokens: 400,
           temperature: 0.9,
           messages: [{
             role: 'user',

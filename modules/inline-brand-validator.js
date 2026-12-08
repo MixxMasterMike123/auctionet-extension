@@ -1,8 +1,18 @@
 // modules/inline-brand-validator.js - Inline Brand Spell Checking with Tooltips
 // Real-time brand validation with in-field highlighting and correction tooltips
 
-import { SwedishSpellChecker } from './swedish-spellchecker.js';
+import { SwedishSpellChecker, COMMON_MISSPELLINGS } from './swedish-spellchecker.js';
 import { escapeHTML } from './core/html-escape.js';
+import { getSharedWhitelist, reportIgnoredWord } from './spellcheck-whitelist.js';
+import {
+  SPELLCHECK_MODEL,
+  SPELLCHECK_MAX_TOKENS,
+  SPELLCHECK_SYSTEM_PROMPT,
+  buildSpellcheckPrompt,
+  parseSpellcheckResponse
+} from './spellcheck-ai-prompt.js';
+
+const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
 
 export class InlineBrandValidator {
   constructor(brandValidationManager = null) {
@@ -150,11 +160,13 @@ export class InlineBrandValidator {
     }
 
     try {
-      // Run brand validation and AI spellcheck in parallel for speed
+      // Run brand validation, AI spellcheck and the shared-whitelist fetch in
+      // parallel for speed (the whitelist is cached 30 min after first load)
       const apiManager = this.brandValidationManager?.apiManager;
-      const [brandIssues, aiSpellIssues] = await Promise.all([
+      const [brandIssues, aiSpellIssues, sharedWhitelist] = await Promise.all([
         this.brandValidationManager.validateBrandsInContent(text, ''),
-        this.checkSpellingWithAI(text, type, apiManager)
+        this.checkSpellingWithAI(text, type, apiManager),
+        getSharedWhitelist()
       ]);
 
       const allIssues = [...brandIssues];
@@ -194,6 +206,19 @@ export class InlineBrandValidator {
         if (this.ignoredTerms.has(issue.originalBrand.toLowerCase())) {
           return false;
         }
+
+        // Shared learned whitelist (Cloudflare D1): words employees have
+        // dismissed as correct never flag again — for anyone, from any source
+        // (AI, dictionary, brand fuzzy-match, abbreviations).
+        if (sharedWhitelist.has(issue.originalBrand.toLowerCase())) {
+          return false;
+        }
+
+        // Same static guards as the publication scanner, so both surfaces
+        // give the same verdict: known-valid words never flag, and a
+        // triple-letter "correction" (glassservis) is always bogus.
+        if (SAFE_WORDS.has(issue.originalBrand.toLowerCase())) return false;
+        if (/(.)\1\1/.test((issue.suggestedBrand || '').toLowerCase())) return false;
 
         // Only apply proper-name filtering to dictionary/brand results, NOT AI spellcheck results.
         // The AI prompt already excludes proper names — if AI flags it, trust the AI.
@@ -247,41 +272,17 @@ export class InlineBrandValidator {
     }
 
     const fieldLabel = fieldType === 'title' ? 'titel' : fieldType === 'condition' ? 'konditionsrapport' : 'beskrivning';
-    const prompt = `Kontrollera stavningen i denna auktions-${fieldLabel} på svenska:
-"${text}"
-
-Hitta enskilda ord som är felstavade. Exempel:
-- "Colier" → "Collier"
-- "silverr" → "silver"
-- "olija" → "olja"
-- "brutovikt" → "bruttovikt"
-- "Jardinjär" → "Jardinär"
-- "kandelabrer" → "kandelaber"
-
-Kontrollera ALLA ord noggrant — även objekttyper, materialnamn och svenska substantiv.
-
-RAPPORTERA INTE:
-- Grammatik, interpunktion, kommatering
-- Förkortningar (ink, bl.a, osv, resp, ca)
-- Personnamn, ortnamn, varumärken
-- Versaler/gemener-fel
-- Korrekta böjningsformer (hängd, längd, höjd, märkt)
-- Auktionsfacktermer: plymå, karott, karaff, tablå, terrin, skänk, chiffonjé,
-  röllakan, tenn, emalj, porfyr, intarsia, gouache, applique, pendyl, boett,
-  collier, rivière, cabochon, pavé, solitär, entourage
-
-Svara BARA med JSON:
-{"issues":[{"original":"felstavat","corrected":"korrekt","confidence":0.95}]}`;
+    const prompt = buildSpellcheckPrompt(text, fieldLabel);
 
     try {
       const response = await new Promise((resolve, reject) => {
         chrome.runtime.sendMessage({
           type: 'anthropic-fetch',
           body: {
-            model: 'claude-haiku-4-5',
-            max_tokens: 300,
+            model: SPELLCHECK_MODEL,
+            max_tokens: SPELLCHECK_MAX_TOKENS,
             temperature: 0,
-            system: 'Du är en expert på svensk stavning och auktionsterminologi. Hitta felstavade ord — inklusive objekttyper, material och substantiv. Rapportera INTE grammatik, interpunktion, förkortningar eller korrekta facktermer. Svara BARA med valid JSON.',
+            system: SPELLCHECK_SYSTEM_PROMPT,
             messages: [{ role: 'user', content: prompt }]
           }
         }, (response) => {
@@ -297,25 +298,20 @@ Svara BARA med JSON:
 
       if (response.success && response.data?.content?.[0]?.text) {
         const responseText = response.data.content[0].text.trim();
-        const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const result = JSON.parse(jsonMatch[0]);
-          if (result.issues && Array.isArray(result.issues)) {
-            const issues = result.issues
-              .filter(issue => issue.original && issue.corrected &&
-                      issue.original.toLowerCase() !== issue.corrected.toLowerCase() &&
-                      (issue.confidence || 0.9) >= 0.8)
-              .map(issue => ({
-                originalBrand: issue.original,
-                suggestedBrand: issue.corrected,
-                confidence: issue.confidence || 0.9,
-                type: 'spelling',
-                source: 'ai_spellcheck',
-                displayCategory: 'stavning'
-              }));
-            this.spellCache.set(cacheKey, { issues, timestamp: Date.now() });
-            return issues;
-          }
+        // Only cache when the reply actually carried an issues array (a
+        // malformed reply is not cached, same as before the refactor).
+        if (/"issues"\s*:\s*\[/.test(responseText)) {
+          const issues = parseSpellcheckResponse(responseText, 0.8)
+            .map(issue => ({
+              originalBrand: issue.original,
+              suggestedBrand: issue.corrected,
+              confidence: issue.confidence,
+              type: 'spelling',
+              source: 'ai_spellcheck',
+              displayCategory: 'stavning'
+            }));
+          this.spellCache.set(cacheKey, { issues, timestamp: Date.now() });
+          return issues;
         }
       }
     } catch (error) {
@@ -327,27 +323,11 @@ Svara BARA med JSON:
 
   // Check for common misspellings including abbreviations with periods
   checkCommonMisspellings(text) {
-    const misspellingMap = {
-      // Abbreviation errors (only period variants — bare variants would leave orphan periods)
-      'respt.': 'resp.', 'respkt.': 'resp.',
-      'ungf.': 'ungefär',
-      'inkll.': 'inkl.',
-      'exkll.': 'exkl.',
-      // Common word misspellings not in SwedishSpellChecker
-      'colier': 'collier', 'collie': 'collier', 'kolier': 'collier',
-      'briliant': 'briljant', 'brilljant': 'briljant',
-      'brutovikt': 'bruttovikt', 'brutovigt': 'bruttovikt',
-      'nettovigt': 'nettovikt',
-      'halstband': 'halsband', 'halband': 'halsband',
-      'armand': 'armband',
-      'örhange': 'örhänge', 'orhänge': 'örhänge',
-      'brosch': null, // correct, don't flag
-    };
+    const misspellingMap = COMMON_MISSPELLINGS;
     const issues = [];
     const lowerText = text.toLowerCase();
 
     for (const [wrong, correct] of Object.entries(misspellingMap)) {
-      if (!correct) continue;
       const escapedWrong = wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       // For period-ending abbreviations: match word + period, followed by space/end
       // For regular words: use word boundaries
@@ -466,8 +446,8 @@ Om korrekt: {"corrected":null}`;
         chrome.runtime.sendMessage({
           type: 'anthropic-fetch',
           body: {
-            model: 'claude-haiku-4-5',
-            max_tokens: 150,
+            model: 'claude-haiku-5-5',
+            max_tokens: 200,
             temperature: 0,
             system: 'Du är expert på konstnärs- och formgivarnamn inom skandinavisk konst och design. Svara med valid JSON.',
             messages: [{ role: 'user', content: prompt }]
@@ -598,14 +578,22 @@ Om korrekt: {"corrected":null}`;
       const confidence = Math.round((issue.confidence || 0) * 100);
       const categoryText = issue.displayCategory || 'märke';
 
+      // Curated-map hits are real typos by construction: dismissing one must
+      // not disable the rule globally, so it is only hidden for this session.
+      // Everything else is "ignore = learn" (single tokens only — the shared
+      // whitelist is per-word), labelled like the dashboard's ✓ chip.
+      const curated = issue.source === 'common_misspellings' ||
+                      issue.source === 'swedish_dictionary';
+      const learnable = !curated && !/\s/.test(issue.originalBrand.trim());
+
       notification.innerHTML = `
         <span class="brand-notif-text">
-          Menade du <strong>"${escapeHTML(issue.suggestedBrand)}"</strong>?
+          <strong>${escapeHTML(issue.originalBrand)}</strong> → <strong>${escapeHTML(issue.suggestedBrand)}</strong>
           <span class="brand-notif-meta">(${confidence}%, ${escapeHTML(categoryText)})</span>
         </span>
         <span class="brand-notif-actions">
           <button class="brand-notif-fix" type="button">Rätta</button>
-          <button class="brand-notif-ignore" type="button">Ignorera</button>
+          <button class="brand-notif-ignore" type="button" title="${learnable ? 'Rätt ord — lägg till i ordlistan' : 'Dölj tills sidan laddas om'}">${learnable ? 'Rätt ord ✓' : 'Ignorera'}</button>
         </span>
       `;
 
@@ -622,6 +610,11 @@ Om korrekt: {"corrected":null}`;
         e.stopPropagation();
         // Add to session ignore list so it doesn't come back
         this.ignoredTerms.add(issue.originalBrand.toLowerCase());
+        // Ignore = learn: feed the shared whitelist so the word stops
+        // flagging everywhere once promoted (fire-and-forget).
+        if (learnable) {
+          reportIgnoredWord(issue.originalBrand, issue.suggestedBrand);
+        }
         notification.style.opacity = '0';
         notification.style.transition = 'opacity 0.2s ease';
         setTimeout(() => notification.remove(), 200);
@@ -679,7 +672,7 @@ Om korrekt: {"corrected":null}`;
     tooltip.innerHTML = `
       <div class="tooltip-header">
         <strong>${headerText}</strong>
-        <button class="tooltip-close" onclick="this.parentElement.parentElement.remove()">×</button>
+        <button class="tooltip-close" type="button" aria-label="Stäng" onclick="this.parentElement.parentElement.remove()">×</button>
       </div>
       <div class="tooltip-content">
         <div class="correction-text">
@@ -700,7 +693,7 @@ Om korrekt: {"corrected":null}`;
       top: ${elementRect.bottom + 8}px;
       z-index: 10001;
       background: white;
-      border: 1px solid #ddd;
+      border: 1px solid var(--aet-border);
       border-radius: 8px;
       box-shadow: 0 4px 20px rgba(0,0,0,0.15);
       padding: 0;
@@ -774,7 +767,7 @@ Om korrekt: {"corrected":null}`;
       position: fixed;
       left: ${field.getBoundingClientRect().left}px;
       top: ${field.getBoundingClientRect().top - 30}px;
-      background: #4caf50;
+      background: var(--aet-green);
       color: white;
       padding: 6px 12px;
       border-radius: 4px;
@@ -855,7 +848,7 @@ Om korrekt: {"corrected":null}`;
         border: none;
         font-size: 16px;
         cursor: pointer;
-        color: #999;
+        color: var(--aet-text-muted);
         padding: 0;
         width: 20px;
         height: 20px;
@@ -865,7 +858,7 @@ Om korrekt: {"corrected":null}`;
       }
       
       .brand-correction-tooltip .tooltip-close:hover {
-        color: #666;
+        color: var(--aet-text-muted);
       }
       
       .brand-correction-tooltip .tooltip-content {
@@ -878,7 +871,7 @@ Om korrekt: {"corrected":null}`;
       }
       
       .brand-correction-tooltip .correction-button {
-        background: #1976d2;
+        background: var(--aet-blue);
         color: white;
         border: none;
         padding: 6px 16px;
@@ -891,7 +884,7 @@ Om korrekt: {"corrected":null}`;
       }
       
       .brand-correction-tooltip .correction-button:hover {
-        background: #1565c0;
+        background: var(--aet-blue-dark);
       }
       
       /* Gentle inline suggestion below field */
@@ -907,12 +900,12 @@ Om korrekt: {"corrected":null}`;
         gap: 4px 8px;
         padding: 6px 10px;
         margin-top: 3px;
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        border-radius: 6px;
+        background: var(--aet-bg-soft);
+        border: 1px solid var(--aet-border);
+        border-radius: var(--aet-radius);
         font-size: 12px;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        color: #64748b;
+        color: var(--aet-text-muted);
         line-height: 1.4;
         animation: brandNotifFadeIn 0.3s ease-out;
         width: 100%;
@@ -923,10 +916,10 @@ Om korrekt: {"corrected":null}`;
         min-width: 0;
       }
       .brand-notif-text strong {
-        color: #334155;
+        color: var(--aet-text);
       }
       .brand-notif-meta {
-        color: #94a3b8;
+        color: var(--aet-text-muted);
         font-size: 11px;
       }
       .brand-notif-actions {
@@ -937,9 +930,9 @@ Om korrekt: {"corrected":null}`;
       }
       .brand-notif-fix {
         flex-shrink: 0;
-        background: #1976d2;
+        background: var(--aet-blue);
         color: white;
-        border: 1px solid #1976d2;
+        border: 1px solid var(--aet-blue);
         padding: 3px 12px;
         border-radius: 4px;
         font-size: 11px;
@@ -949,13 +942,13 @@ Om korrekt: {"corrected":null}`;
         font-family: inherit;
       }
       .brand-notif-fix:hover {
-        background: #1565c0;
-        border-color: #1565c0;
+        background: var(--aet-blue-dark);
+        border-color: var(--aet-blue-dark);
       }
       .brand-notif-ignore {
         flex-shrink: 0;
         background: transparent;
-        color: #94a3b8;
+        color: var(--aet-text-muted);
         border: none;
         padding: 3px 6px;
         font-size: 11px;
@@ -964,7 +957,7 @@ Om korrekt: {"corrected":null}`;
         font-family: inherit;
       }
       .brand-notif-ignore:hover {
-        color: #475569;
+        color: var(--aet-text-secondary);
       }
       @keyframes brandNotifFadeIn {
         from { opacity: 0; }

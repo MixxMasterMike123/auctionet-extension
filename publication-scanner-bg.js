@@ -7,12 +7,24 @@
  * delegated to an offscreen document (offscreen.html / offscreen.js).
  */
 
+import { classifyFlag } from './modules/spellcheck-confidence.js';
+// Static import — dynamic import() is disallowed in ServiceWorkerGlobalScope,
+// and this module-type service worker supports static imports fine.
+import { SwedishSpellChecker } from './modules/swedish-spellchecker.js';
+import {
+  SPELLCHECK_MODEL,
+  SPELLCHECK_MAX_TOKENS,
+  SPELLCHECK_SYSTEM_PROMPT,
+  buildSpellcheckPrompt,
+  parseSpellcheckResponse
+} from './modules/spellcheck-ai-prompt.js';
+
 // ─── Constants ──────────────────────────────────────────────────────
 const PUB_SCAN_CACHE_KEY = 'publicationScanResults';
 const PUB_SCAN_PROGRESS_KEY = 'publicationScanProgress';
 const PUB_SCAN_SPELL_CACHE_KEY = 'pubScanSpellCache_v2';
 const PUB_SCAN_SPELL_VERSION_KEY = 'pubScanSpellVersion';
-const PUB_SCAN_SPELL_VERSION = 5; // Bumped: sticky errors now carry spellWords for chips
+const PUB_SCAN_SPELL_VERSION = 8; // Bumped: spell engine is now selectable (default back to LanguageTool) — discard Haiku-era cached results
 const PUB_SCAN_STICKY_KEY = 'publicationScanStickyErrors';
 const STICKY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const PUB_SCAN_MIN_DESC_LENGTH = 40;
@@ -34,8 +46,6 @@ let safeWordsSet = null;
 async function loadMisspellingsMap() {
   if (misspellingsMap) return misspellingsMap;
   try {
-    const spellUrl = chrome.runtime.getURL('modules/swedish-spellchecker.js');
-    const { SwedishSpellChecker } = await import(spellUrl);
     misspellingsMap = SwedishSpellChecker.getMisspellingsMap();
     safeWordsSet = SwedishSpellChecker.getSafeWordsSet();
   } catch (e) {
@@ -89,8 +99,14 @@ async function closeOffscreen() {
   offscreenReady = false;
 }
 
-// Send a parse request to the offscreen document and return the result
-function sendParseRequest(type, html) {
+// Send a parse request to the offscreen document and return the result.
+// Retries on "message port closed" — that error means the offscreen document
+// wasn't listening: either createDocument() resolved before offscreen.js
+// registered its onMessage listener (cold-start race), or Chrome tore the
+// document down mid-scan while our offscreenReady flag still said ready.
+// Between attempts the flag is dropped so ensureOffscreen() re-checks reality
+// via getContexts() and recreates the document if it is actually gone.
+function sendParseRequestOnce(type, html) {
   return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage({ target: 'offscreen', type, html }, (response) => {
       if (chrome.runtime.lastError) {
@@ -100,6 +116,28 @@ function sendParseRequest(type, html) {
       }
     });
   });
+}
+
+async function sendParseRequest(type, html) {
+  const MAX_ATTEMPTS = 3;
+  let lastError;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      return await sendParseRequestOnce(type, html);
+    } catch (error) {
+      lastError = error;
+      if (attempt === MAX_ATTEMPTS) break;
+      console.warn(`[PubScanBG] Parse request "${type}" failed (attempt ${attempt}/${MAX_ATTEMPTS}), recreating offscreen doc:`, error.message);
+      offscreenReady = false;
+      await new Promise(r => setTimeout(r, 150 * attempt));
+      try {
+        await ensureOffscreen();
+      } catch (e) {
+        console.warn('[PubScanBG] ensureOffscreen retry failed:', e.message);
+      }
+    }
+  }
+  throw lastError;
 }
 
 // ─── HTML fetching ──────────────────────────────────────────────────
@@ -203,7 +241,8 @@ async function runPhase2Checks(editData, dictMap, itemId) {
     }
   }
 
-  // Spellcheck (LanguageTool API + dictionary fallback, with caching)
+  // Spellcheck (engine per the popup setting — LanguageTool by default, Haiku
+  // 5.5 opt-in; merged with the curated dictionary pass, with caching)
   const combinedText = [editData.editTitle || editData.title, editData.description, editData.condition].filter(Boolean).join(' ');
   let spellingErrors;
   if (itemId) {
@@ -211,17 +250,19 @@ async function runPhase2Checks(editData, dictMap, itemId) {
     if (cached) {
       spellingErrors = cached;
     } else {
-      spellingErrors = validateSpellingResults(await checkSpellingLanguageTool(combinedText));
-      // Merge with dictionary results for auction-specific terms LanguageTool might miss
+      const { errors, cacheable } = await runSpellcheck(combinedText);
+      spellingErrors = errors;
+      // Merge with dictionary results for auction-specific terms the checker might miss
       const dictErrors = checkSpellingDict(combinedText, dictMap);
       const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
       for (const de of dictErrors) {
         if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
       }
-      await setCachedSpellcheck(itemId, combinedText, spellingErrors);
+      // A transient AI failure must never be cached as "no errors".
+      if (cacheable) await setCachedSpellcheck(itemId, combinedText, spellingErrors);
     }
   } else {
-    spellingErrors = validateSpellingResults(await checkSpellingLanguageTool(combinedText));
+    spellingErrors = (await runSpellcheck(combinedText)).errors;
     const dictErrors = checkSpellingDict(combinedText, dictMap);
     const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
     for (const de of dictErrors) {
@@ -229,9 +270,9 @@ async function runPhase2Checks(editData, dictMap, itemId) {
     }
   }
   // Always apply the learned whitelist as a final pass — the cache stores the
-  // raw LanguageTool/dictionary findings, but a word whitelisted AFTER it was
+  // raw AI/dictionary findings, but a word whitelisted AFTER it was
   // cached must still be suppressed. So filter here on every path, cache or not.
-  spellingErrors = filterWhitelistedWords(spellingErrors);
+  spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editData.artist);
   if (spellingErrors.length > 0) {
     const corrections = spellingErrors.map(e => `"${e.word}" → "${e.correction}"`).join(', ');
     // Carry the structured pairs through so the dashboard's ✕ (Ignorera) can
@@ -241,7 +282,8 @@ async function runPhase2Checks(editData, dictMap, itemId) {
     const spellWords = spellingErrors.map(e => ({
       word: e.word,
       correction: e.correction,
-      confidence: classifyFlag(e.word, e.correction) // 'different-word' | 'near-edit'
+      confidence: classifyFlag(e.word, e.correction), // 'different-word' | 'near-edit'
+      curated: isCuratedFlag(e.word, dictMap)
     }));
     issues.push({ text: `Stavfel: ${corrections}`, severity: 'critical', spellWords });
   }
@@ -291,8 +333,14 @@ async function saveSpellCache() {
   await chrome.storage.local.set({ [PUB_SCAN_SPELL_CACHE_KEY]: spellCache });
 }
 
+// The hash is scoped to the active engine so LanguageTool and Haiku results
+// never collide in either the local or the shared (Worker) cache.
+async function spellHash(text) {
+  return simpleHash(`${await getSpellEngine()}|${text}`);
+}
+
 async function getCachedSpellcheck(itemId, text) {
-  const hash = simpleHash(text);
+  const hash = await spellHash(text);
 
   // L1: Local chrome.storage cache (instant, per-browser)
   const cache = await loadSpellCache();
@@ -307,11 +355,11 @@ async function getCachedSpellcheck(itemId, text) {
     return sharedResults;
   }
 
-  return null; // True cache miss — need to check via LanguageTool
+  return null; // True cache miss — need to run the spellchecker
 }
 
 async function setCachedSpellcheck(itemId, text, results) {
-  const hash = simpleHash(text);
+  const hash = await spellHash(text);
 
   // L1: Local cache
   const cache = await loadSpellCache();
@@ -355,7 +403,77 @@ async function setSharedCachedSpellcheck(itemId, textHash, results) {
   }
 }
 
-// ─── Spellcheck (LanguageTool API — free, dictionary-based, no hallucinations) ──
+// ─── Spellcheck engine A: Claude Haiku 5.5 (opt-in, same prompt as the edit page) ──
+
+let loggedLanguageToolFallback = false;
+
+async function checkSpellingAI(text) {
+  if (!text || text.length < 5) return [];
+
+  // Strip HTML tags and collapse whitespace
+  const cleanText = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (cleanText.length < 5) return [];
+
+  let data;
+  try {
+    data = await globalThis.__callAnthropicAPI({
+      model: SPELLCHECK_MODEL,
+      max_tokens: SPELLCHECK_MAX_TOKENS,
+      system: SPELLCHECK_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: buildSpellcheckPrompt(cleanText, 'text') }]
+    });
+  } catch (err) {
+    if (err?.message?.includes('API key is required')) {
+      const noKey = new Error(err.message);
+      noKey.code = 'NO_API_KEY';
+      throw noKey;
+    }
+    throw err;
+  }
+
+  const responseText = data?.content?.find?.(b => b?.type === 'text')?.text || '';
+  return parseSpellcheckResponse(responseText).map(issue => ({
+    word: issue.original,
+    correction: issue.corrected
+  }));
+}
+
+// Which checker the scanner uses: 'languagetool' (default) or 'haiku'.
+// Popup setting `pubScanSpellEngine`. Haiku 5.5 was trialled 2026-10-07..12 and
+// reported nothing on several days of publications, so LanguageTool is the
+// default again until that is understood. Haiku stays selectable.
+const SPELL_ENGINE_KEY = 'pubScanSpellEngine';
+async function getSpellEngine() {
+  try {
+    const r = await chrome.storage.local.get([SPELL_ENGINE_KEY]);
+    return r[SPELL_ENGINE_KEY] === 'haiku' ? 'haiku' : 'languagetool';
+  } catch {
+    return 'languagetool';
+  }
+}
+
+// Picks the checker and reports whether the result may be cached.
+// Returns { errors, cacheable }.
+async function runSpellcheck(text) {
+  if ((await getSpellEngine()) !== 'haiku') {
+    return { errors: validateSpellingResults(await checkSpellingLanguageTool(text)), cacheable: true };
+  }
+  try {
+    return { errors: validateSpellingResults(await checkSpellingAI(text), { properNounGuard: false }), cacheable: true };
+  } catch (err) {
+    if (err?.code === 'NO_API_KEY') {
+      if (!loggedLanguageToolFallback) {
+        loggedLanguageToolFallback = true;
+        console.info('[PubScanBG] No Anthropic API key set — spellcheck falling back to LanguageTool');
+      }
+      return { errors: validateSpellingResults(await checkSpellingLanguageTool(text)), cacheable: true };
+    }
+    console.warn('[PubScanBG] AI spellcheck failed — skipping (not cached):', err?.message || err);
+    return { errors: [], cacheable: false };
+  }
+}
+
+// ─── Spellcheck engine B: LanguageTool API (default; also the no-API-key fallback for Haiku) ──
 
 async function checkSpellingLanguageTool(text) {
   if (!text || text.length < 5) return [];
@@ -413,7 +531,11 @@ async function checkSpellingLanguageTool(text) {
   return [];
 }
 
-function validateSpellingResults(results) {
+// `properNounGuard` exists for LanguageTool, which flags every unknown proper
+// noun. The AI prompt already excludes names/brands, so the AI path turns it
+// off — otherwise a real typo in a capitalised first word ("Jardinjär ...")
+// would be silently dropped.
+function validateSpellingResults(results, { properNounGuard = true } = {}) {
   const safe = safeWordsSet || new Set();
   return results.filter(result => {
     const original = result.word.toLowerCase();
@@ -423,7 +545,7 @@ function validateSpellingResults(results) {
     // Reject corrections with triple consecutive identical letters (e.g., "glassservis")
     if (/(.)\1\1/.test(correction)) return false;
     // Reject if original looks like a proper noun / brand (starts uppercase, not ALL CAPS)
-    if (/^[A-ZÅÄÖÜ][a-zåäöü]/.test(result.word) && !/^[A-ZÅÄÖÜ]+$/.test(result.word)) return false;
+    if (properNounGuard && /^[A-ZÅÄÖÜ][a-zåäöü]/.test(result.word) && !/^[A-ZÅÄÖÜ]+$/.test(result.word)) return false;
     return true;
   });
 }
@@ -442,6 +564,20 @@ function filterWhitelistedWords(results) {
     if (safe.has(w)) return false;
     return true;
   });
+}
+
+// Same rule as the edit page: a flagged word that is part of the artist field
+// is a name, not a typo.
+function dropArtistWords(results, artist) {
+  const artistLower = (artist || '').toLowerCase();
+  if (!artistLower) return results;
+  return results.filter(r => !artistLower.includes((r.word || '').toLowerCase()));
+}
+
+// A curated-dictionary hit is a real typo by construction, so the dashboard
+// must not offer to whitelist it (same rule as the edit page's "Ignorera").
+function isCuratedFlag(word, dictMap) {
+  return !!(dictMap && dictMap[(word || '').toLowerCase()]);
 }
 
 // ─── Learned whitelist (shared via Cloudflare Worker) ───────────────
@@ -481,53 +617,9 @@ async function loadLearnedWhitelist(force = false) {
   return learnedWhitelist;
 }
 
-// Classify a flag's confidence as a false positive, from the suggestion shape.
-// "different word" (bemålning→oljemålning) ⇒ near-certain false positive ⇒
-// instant whitelist. "near-edit" (byrä→byrå) ⇒ might be a real typo ⇒ needs N
-// independent dismissals. Returns 'different-word' | 'near-edit'.
-function classifyFlag(word, correction) {
-  if (!word || !correction) return 'near-edit';
-  const w = word.toLowerCase(), c = correction.toLowerCase();
-  const dist = levenshtein(w, c);
-  let prefix = 0;
-  for (let i = 0; i < Math.min(w.length, c.length); i++) {
-    if (w[i] === c[i]) prefix++; else break;
-  }
-
-  // ── Strong "different word" signals (checked FIRST, before edit distance) ──
-  // A genuine typo fix keeps the start of the word and the same letters. When
-  // the suggestion violates that, it's a different word — an obvious false
-  // positive — even if the edit distance is small.
-
-  // Anagram: same letters reordered (nagg → gagn). Never a spelling fix.
-  const sortLetters = s => s.split('').sort().join('');
-  if (w.length === c.length && sortLetters(w) === sortLetters(c)) return 'different-word';
-
-  // Shares no leading letters (prefix 0) — a typo fix almost always preserves
-  // the first letter or two (byrä→byrå, signerat→signerad). prefix 0 means a
-  // different stem (nagg→gagn, bemålning→oljemålning).
-  if (prefix === 0) return 'different-word';
-
-  // Big edit, or the suggestion is wholesale longer/different.
-  if (dist >= 3 || c.length > w.length + 2) return 'different-word';
-
-  // ── Otherwise: small edit that preserves the stem ⇒ plausible real typo ──
-  return 'near-edit';
-}
-
-function levenshtein(a, b) {
-  const m = a.length, n = b.length;
-  if (!m) return n; if (!n) return m;
-  const d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]);
-  for (let j = 0; j <= n; j++) d[0][j] = j;
-  for (let i = 1; i <= m; i++) {
-    for (let j = 1; j <= n; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
-    }
-  }
-  return d[m][n];
-}
+// classifyFlag ('different-word' | 'near-edit') is imported from
+// modules/spellcheck-confidence.js — shared with the edit-page inline
+// validator so both surfaces classify dismissals identically.
 
 function checkSpellingDict(text, dictMap) {
   if (!text || !dictMap) return [];
@@ -866,7 +958,11 @@ export async function recheckStickyErrors() {
 
           const combinedText = [editFields.editTitle, showData.description, showData.condition].filter(Boolean).join(' ');
 
-          let spellingErrors = validateSpellingResults(await checkSpellingLanguageTool(combinedText));
+          const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
+          // Transient AI failure: leave the sticky entry untouched rather than
+          // treating "no result" as "fixed".
+          if (!cacheable) return;
+          let spellingErrors = checkerErrors;
           // Merge dictionary results
           const dictErrors = checkSpellingDict(combinedText, dictMap);
           const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
@@ -874,7 +970,7 @@ export async function recheckStickyErrors() {
             if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
           }
           // Suppress whitelisted words (same final pass as the main scan).
-          spellingErrors = filterWhitelistedWords(spellingErrors);
+          spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editFields.artist);
 
           entry.lastCheckedAt = now;
           // Update title in case it was changed
@@ -891,7 +987,8 @@ export async function recheckStickyErrors() {
             const spellWords = spellingErrors.map(e => ({
               word: e.word,
               correction: e.correction,
-              confidence: classifyFlag(e.word, e.correction)
+              confidence: classifyFlag(e.word, e.correction),
+              curated: isCuratedFlag(e.word, dictMap)
             }));
             entry.issues = [{ text: `Stavfel: ${corrections}`, severity: 'critical', spellWords }];
           }

@@ -1,5 +1,6 @@
-import { SwedishSpellChecker } from './modules/swedish-spellchecker.js';
+import { SwedishSpellChecker, COMMON_MISSPELLINGS } from './modules/swedish-spellchecker.js';
 import { BrandValidationManager } from './modules/brand-validation-manager.js';
+import { getSharedWhitelist } from './modules/spellcheck-whitelist.js';
 
 // ── Forbidden words (from ai-rules-config.json) ──
 const FORBIDDEN_WORDS = [
@@ -11,17 +12,6 @@ const FORBIDDEN_WORDS = [
   'kvalitativ','högkvalitativ','förstklassig','exemplarisk','representativ',
   'karaktäristiskt','typiskt','fin','värdefull'
 ];
-
-// ── Common misspellings (from inline-brand-validator.js) ──
-const COMMON_MISSPELLINGS = {
-  'colier': 'collier', 'collie': 'collier', 'kolier': 'collier',
-  'briliant': 'briljant', 'brilljant': 'briljant',
-  'brutovikt': 'bruttovikt', 'brutovigt': 'bruttovikt',
-  'nettovigt': 'nettovikt',
-  'halstband': 'halsband', 'halband': 'halsband',
-  'armand': 'armband',
-  'örhange': 'örhänge', 'orhänge': 'örhänge',
-};
 
 // ── Compound words that should be separated ──
 const COMPOUND_ERRORS = {
@@ -51,140 +41,149 @@ const ABBREVIATION_PATTERNS = [
   { pattern: /\bev\.\s/i, label: 'ev. → eventuellt' },
 ];
 
-// ── AI Spellcheck via background service worker (Haiku) ──
-// Routes through chrome.runtime.sendMessage like all other extension AI calls
-let aiStats = { calls: 0, errors: 0, found: 0 };
-let hasApiKey = false;
+// ── LanguageTool spellcheck (free, dictionary-based, no hallucinations) ──
+let ltStats = { calls: 0, errors: 0, found: 0 };
+
+// Safe words that LanguageTool may still flag incorrectly. Canonical list
+// lives in SwedishSpellChecker (the publication scanner uses the same one)
+// so the two surfaces can't drift apart.
+const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
+
+// Rate limiter for LanguageTool free tier (20 req/min, 75K chars/min)
+const ltTimestamps = []; // { time, chars }
+async function waitForLTCapacity(chars) {
+  while (true) {
+    const cutoff = Date.now() - 60000;
+    // Remove entries older than 1 minute
+    while (ltTimestamps.length > 0 && ltTimestamps[0].time < cutoff) ltTimestamps.shift();
+    const reqCount = ltTimestamps.length;
+    const charCount = ltTimestamps.reduce((sum, t) => sum + t.chars, 0);
+    // reqCount === 0: a single text bigger than the whole char budget can
+    // never fit — send it anyway rather than dereference an empty queue below
+    if ((reqCount < 18 && charCount + chars < 70000) || reqCount === 0) {
+      // Reserve capacity NOW, before the request fires, so concurrent callers
+      // see in-flight requests and can't burst past the free-tier limit.
+      // Caller releases this entry (removes it from ltTimestamps) if the
+      // request fails, so a timeout/429/error doesn't permanently eat a slot.
+      const reservation = { time: Date.now(), chars };
+      ltTimestamps.push(reservation);
+      return reservation;
+    }
+    await sleep(Math.max(100, ltTimestamps[0].time + 60000 - Date.now() + 100));
+  }
+}
+
+// Release a reservation made by waitForLTCapacity — call on any failure path
+// (timeout, 429, network error) so a failed request doesn't permanently
+// consume free-tier capacity meant for successful requests only.
+function releaseLTCapacity(reservation) {
+  if (!reservation) return;
+  const idx = ltTimestamps.indexOf(reservation);
+  if (idx !== -1) ltTimestamps.splice(idx, 1);
+}
 
 // Load settings from chrome.storage on init
 async function loadSettings() {
   try {
-    const result = await chrome.storage.local.get(['anthropicApiKey']);
-    hasApiKey = !!result.anthropicApiKey;
     const syncResult = await chrome.storage.sync.get(['ownCompanyId', 'excludeCompanyId']);
     const companyId = syncResult.ownCompanyId || syncResult.excludeCompanyId || '48';
     document.getElementById('companyId').value = companyId;
-    const statusEl = document.getElementById('apiStatus');
-    if (hasApiKey) {
-      statusEl.textContent = 'API key found';
-      statusEl.style.color = '#22c55e';
-    } else {
-      statusEl.textContent = 'No API key — set in extension popup';
-      statusEl.style.color = '#f59e0b';
-      document.getElementById('aiEnabled').disabled = true;
-    }
   } catch (e) {
-    // Not running as extension page — allow manual mode
-    console.warn('Not running as extension page, AI spellcheck unavailable');
-    document.getElementById('apiStatus').textContent = 'Open via extension popup for AI spellcheck';
-    document.getElementById('apiStatus').style.color = '#f59e0b';
-    document.getElementById('aiEnabled').disabled = true;
+    console.warn('Not running as extension page');
   }
 }
 loadSettings();
 
-function callBackground(body) {
-  return new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => {
-      reject(new Error('Background script did not respond'));
-    }, 35000);
-    chrome.runtime.sendMessage({
-      type: 'anthropic-fetch',
-      body
-    }, (response) => {
-      clearTimeout(timeoutId);
-      if (chrome.runtime.lastError) {
-        reject(new Error(chrome.runtime.lastError.message));
-      } else if (response?.success) {
-        resolve(response.data);
-      } else {
-        reject(new Error(response?.error || 'Unknown error'));
-      }
-    });
-  });
-}
+async function languageToolSpellcheck(title, description, condition) {
+  // Build combined text with field offset tracking
+  const fields = [];
+  let combined = '';
+  for (const [field, text] of [['title', title], ['description', description], ['condition', condition]]) {
+    if (!text || text.length < 3) continue;
+    const startOffset = combined.length;
+    combined += (combined ? ' ' : '') + text;
+    fields.push({ field, startOffset, endOffset: combined.length });
+  }
+  if (combined.length < 5) return [];
 
-async function aiSpellcheckItem(title, description, condition) {
-  if (!hasApiKey) return [];
-
-  const parts = [];
-  if (title) parts.push(`Titel: "${title}"`);
-  if (description && description.length >= 10) parts.push(`Beskrivning: "${description}"`);
-  if (condition && condition.length >= 10) parts.push(`Kondition: "${condition}"`);
-  if (parts.length === 0) return [];
-
-  const prompt = `Granska stavningen i denna auktionstext på svenska:
-
-${parts.join('\n')}
-
-Rapportera BARA ord du är 100% säker på är felstavade. Rättningen MÅSTE vara ett verkligt svenskt ord — hitta INTE på nya ord.
-
-Om du är osäker på om ett ord är felstavat, rapportera det INTE. Det är bättre att missa ett stavfel än att föreslå en felaktig rättning.
-
-Exempel på verkliga stavfel:
-- "colier" → "collier"
-- "silverr" → "silver"
-- "brutovikt" → "bruttovikt"
-- "masing" → "mässing"
-
-IGNORERA (rapportera INTE):
-- Ord du inte känner igen (de kan vara korrekta facktermer)
-- Personnamn, konstnärsnamn, ortnamn, varumärken
-- Förkortningar (bl.a, osv, ca, nr, st, resp)
-- Versaler/gemener
-- Grammatik, kommatering, meningsbyggnad
-- Korrekta böjningsformer och pluralformer (anlupet, anlupning, etc.)
-- Korrekta sammansättningar (glasservis, kaffeservis, porslinsservis, teservis)
-- Korrekta facktermer: plymå, karott, karaff, tablå, terrin, chiffonjé, röllakan, intarsia, gouache, pendyl, boett, collier, rivière, cabochon, pavé, solitär
-
-Svara ENBART med JSON (inget annat):
-{"issues":[{"original":"felstavat","corrected":"korrekt","confidence":0.98,"field":"title|description|condition"}]}
-Om inga stavfel: {"issues":[]}`;
-
-  aiStats.calls++;
+  ltStats.calls++;
+  let reservation = null;
   try {
-    const data = await callBackground({
-      model: 'claude-haiku-4-5-20251001',
-      max_tokens: 400,
-      temperature: 0,
-      system: 'Du är en svensk stavningsexpert specialiserad på auktionstexter. Var konservativ — rapportera bara stavfel du är helt säker på. Rättningen måste vara ett verkligt svenskt ord. Det är bättre att missa ett fel än att föreslå en felaktig rättning. Svara BARA med valid JSON, inget annat.',
-      messages: [{ role: 'user', content: prompt }]
+    reservation = await waitForLTCapacity(combined.length);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    const response = await fetch('https://api.languagetool.org/v2/check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        text: combined,
+        language: 'sv',
+        enabledCategories: 'TYPOS,SPELLING',
+        disabledCategories: 'GRAMMAR,STYLE,TYPOGRAPHY,PUNCTUATION,CASING'
+      }),
+      signal: controller.signal
     });
 
-    let responseText = data.content?.[0]?.text?.trim() || '';
-    responseText = responseText.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '');
-    let result = null;
-    try {
-      result = JSON.parse(responseText);
-    } catch {
-      const start = responseText.indexOf('{"issues"');
-      if (start >= 0) {
-        let depth = 0;
-        for (let ci = start; ci < responseText.length; ci++) {
-          if (responseText[ci] === '{') depth++;
-          else if (responseText[ci] === '}') { depth--; if (depth === 0) { try { result = JSON.parse(responseText.substring(start, ci + 1)); } catch {} break; } }
-        }
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      // Release the reserved slot — this call never actually consumed LT quota
+      releaseLTCapacity(reservation);
+      if (response.status === 429) {
+        console.warn('[LT] Rate limited, waiting 30s...');
+        await sleep(30000);
       }
+      ltStats.errors++;
+      return [];
     }
-    if (result?.issues && Array.isArray(result.issues)) {
-      const filtered = result.issues
-        .filter(i => i.original && i.corrected &&
-                i.original.toLowerCase() !== i.corrected.toLowerCase() &&
-                (i.confidence || 0.85) >= 0.92)
-        .map(i => ({
-          originalWord: i.original,
-          suggestedWord: i.corrected,
-          confidence: i.confidence || 0.9,
-          source: 'ai_spellcheck',
-          field: i.field || 'text',
+
+    const data = await response.json();
+    if (!data.matches || !Array.isArray(data.matches)) return [];
+
+    // ALL-CAPS tokens in the title are the artist/maker name by Swedish
+    // cataloging convention ("ROLF LIDBERG, litografi…") — never typos.
+    const titleCapsTokens = new Set(
+      ((title || '').match(/\b[A-ZÅÄÖÜ]{2,}\b/g) || []).map(w => w.toLowerCase())
+    );
+
+    const results = data.matches
+      .filter(m => m.replacements && m.replacements.length > 0)
+      .map(m => {
+        const word = combined.substring(m.offset, m.offset + m.length);
+        // Determine which field this error belongs to
+        const fieldEntry = fields.find(f => m.offset >= f.startOffset && m.offset < f.endOffset);
+        return {
+          originalWord: word,
+          suggestedWord: m.replacements[0].value,
+          confidence: 0.95,
+          source: 'languagetool',
+          field: fieldEntry?.field || 'text',
           type: 'spelling'
-        }));
-      aiStats.found += filtered.length;
-      return filtered;
-    }
+        };
+      })
+      .filter(e => e.originalWord.length >= 3 &&
+              e.originalWord.toLowerCase() !== e.suggestedWord.toLowerCase() &&
+              !SAFE_WORDS.has(e.originalWord.toLowerCase()) &&
+              !titleCapsTokens.has(e.originalWord.toLowerCase()) &&
+              // Corrections with triple identical letters are LT compound
+              // artifacts ("glassservis") — same guard as the scanner
+              !/(.)\1\1/.test(e.suggestedWord) &&
+              // Skip proper nouns (Capitalized, not ALL CAPS)
+              !((/^[A-ZÅÄÖÜ][a-zåäöü]/.test(e.originalWord)) && !/^[A-ZÅÄÖÜ]+$/.test(e.originalWord)));
+
+    ltStats.found += results.length;
+    return results;
   } catch (e) {
-    console.warn(`[AI] Error for item: ${title.substring(0, 40)}`, e.message);
-    aiStats.errors++;
+    // Release the reserved slot — the request failed, so it never consumed LT quota
+    releaseLTCapacity(reservation);
+    if (e.name === 'AbortError') {
+      console.warn('[LT] Request timed out');
+    } else {
+      console.warn(`[LT] Error: ${e.message}`);
+    }
+    ltStats.errors++;
   }
   return [];
 }
@@ -228,7 +227,7 @@ async function fetchAllItems(companyId, onProgress) {
 }
 
 // ── Analysis ──
-async function analyzeItem(item, spellChecker, brandValidator, useAI = false) {
+async function analyzeItem(item, spellChecker, brandValidator) {
   const title = item.title || '';
   const description = stripHtml(item.description || '');
   const condition = stripHtml(item.condition || '');
@@ -236,7 +235,7 @@ async function analyzeItem(item, spellChecker, brandValidator, useAI = false) {
 
   const errors = { spelling: [], brand: [], forbidden: [], structural: [] };
 
-  // 1. Swedish spelling
+  // 1. Swedish dictionary spelling
   for (const [field, text] of [['title', title], ['description', description], ['condition', condition]]) {
     if (!text) continue;
     const results = spellChecker.validateSwedishSpelling(text);
@@ -246,17 +245,18 @@ async function analyzeItem(item, spellChecker, brandValidator, useAI = false) {
   // 2. Common misspellings
   const lowerAll = allText.toLowerCase();
   for (const [wrong, correct] of Object.entries(COMMON_MISSPELLINGS)) {
+    if (wrong.endsWith('.')) continue; // abbreviation typos: \b can't anchor a trailing period
     const regex = new RegExp(`\\b${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
     if (regex.test(lowerAll)) {
       errors.spelling.push({ originalWord: wrong, suggestedWord: correct, source: 'common_misspellings', field: 'text' });
     }
   }
 
-  // 2b. AI spellcheck (optional) — single call per item via background worker
-  if (useAI) {
+  // 2b. LanguageTool spellcheck (always-on, free, no API key needed)
+  {
     const existingWords = new Set(errors.spelling.map(e => (e.originalWord || '').toLowerCase()));
-    const aiResults = await aiSpellcheckItem(title, description, condition);
-    for (const r of aiResults) {
+    const ltResults = await languageToolSpellcheck(title, description, condition);
+    for (const r of ltResults) {
       if (!existingWords.has((r.originalWord || '').toLowerCase())) {
         errors.spelling.push(r);
         existingWords.add((r.originalWord || '').toLowerCase());
@@ -267,6 +267,19 @@ async function analyzeItem(item, spellChecker, brandValidator, useAI = false) {
   // 3. Brand misspellings
   const brandResults = brandValidator.detectFuzzyBrandMatches(title, description);
   brandResults.forEach(r => errors.brand.push(r));
+
+  // 3b. Shared learned whitelist (Cloudflare D1) — words employees dismissed
+  // as correct never flag again, regardless of which check flagged them
+  // (runs after ALL word-level checks so brand fuzzy-matches are covered too).
+  {
+    const whitelist = await getSharedWhitelist();
+    errors.spelling = errors.spelling.filter(
+      e => !whitelist.has((e.originalWord || '').toLowerCase())
+    );
+    errors.brand = errors.brand.filter(
+      e => !whitelist.has((e.originalBrand || '').toLowerCase())
+    );
+  }
 
   // 4. Forbidden words
   for (const fw of FORBIDDEN_WORDS) {
@@ -391,38 +404,38 @@ function render(results, totalItems) {
 
   // Top misspellings
   if (topSpellings.length > 0) {
-    html += `<h2>Top Misspellings</h2><table><tr><th>Misspelling → Correction</th><th>Count</th></tr>`;
+    html += `<h2>Top Misspellings</h2><div class="table-scroll"><table><tr><th>Misspelling → Correction</th><th>Count</th></tr>`;
     topSpellings.forEach(([key, count]) => {
       html += `<tr><td>${esc(key)}</td><td>${count}</td></tr>`;
     });
-    html += `</table>`;
+    html += `</table></div>`;
   }
 
   // Brand issues
   if (topBrands.length > 0) {
-    html += `<h2>Brand Misspellings</h2><table><tr><th>Found → Correct</th><th>Count</th></tr>`;
+    html += `<h2>Brand Misspellings</h2><div class="table-scroll"><table><tr><th>Found → Correct</th><th>Count</th></tr>`;
     topBrands.forEach(([key, count]) => {
       html += `<tr><td>${esc(key)}</td><td>${count}</td></tr>`;
     });
-    html += `</table>`;
+    html += `</table></div>`;
   }
 
   // Forbidden words
   if (topForbidden.length > 0) {
-    html += `<h2>Forbidden Words Found</h2><table><tr><th>Word</th><th>Count</th></tr>`;
+    html += `<h2>Forbidden Words Found</h2><div class="table-scroll"><table><tr><th>Word</th><th>Count</th></tr>`;
     topForbidden.forEach(([word, count]) => {
       html += `<tr><td>${esc(word)}</td><td>${count}</td></tr>`;
     });
-    html += `</table>`;
+    html += `</table></div>`;
   }
 
   // Structural issues
   if (topStructural.length > 0) {
-    html += `<h2>Structural Issues</h2><table><tr><th>Issue</th><th>Count</th></tr>`;
+    html += `<h2>Structural Issues</h2><div class="table-scroll"><table><tr><th>Issue</th><th>Count</th></tr>`;
     topStructural.forEach(([label, count]) => {
       html += `<tr><td>${esc(label)}</td><td>${count}</td></tr>`;
     });
-    html += `</table>`;
+    html += `</table></div>`;
   }
 
   // All items with errors — with filter buttons and expandable details
@@ -436,7 +449,7 @@ function render(results, totalItems) {
     <button class="filter-btn" data-filter="forbidden">Forbidden (${withForbidden.length})</button>
     <button class="filter-btn" data-filter="structural">Structural (${withStructural.length})</button>
   </div>`;
-  html += `<table id="items-table"><tr><th>#</th><th>Title</th><th>Errors</th><th>Details</th></tr>`;
+  html += `<div class="table-scroll"><table id="items-table"><tr><th>#</th><th>Title</th><th>Errors</th><th>Details</th></tr>`;
   allWithErrors.forEach((r, i) => {
     const rowId = `detail-${i}`;
     const cats = [];
@@ -452,8 +465,8 @@ function render(results, totalItems) {
 
     const details = [];
     r.errors.spelling.forEach(e => {
-      const aiTag = e.source === 'ai_spellcheck' ? ' [AI]' : '';
-      details.push({ cat: 'spelling', text: `"${e.originalWord}" → ${e.suggestedWord}  (${e.field})${aiTag}` });
+      const sourceTag = e.source === 'languagetool' ? ' [LT]' : '';
+      details.push({ cat: 'spelling', text: `"${e.originalWord}" → ${e.suggestedWord}  (${e.field})${sourceTag}` });
     });
     r.errors.brand.forEach(e => {
       details.push({ cat: 'brand', text: `Brand: "${e.originalBrand}" → ${e.suggestedBrand}` });
@@ -477,7 +490,7 @@ function render(results, totalItems) {
     });
     html += `</ul></td></tr>`;
   });
-  html += `</table>`;
+  html += `</table></div>`;
 
   // Error distribution histogram
   const buckets = { '0': 0, '1': 0, '2': 0, '3': 0, '4': 0, '5+': 0 };
@@ -592,6 +605,13 @@ async function runAudit() {
   progressText.textContent = 'Fetching items...';
 
   try {
+    // Force-refresh the shared whitelist so a word promoted since the last
+    // scan is filtered from this run (cached afterwards for every item).
+    const whitelist = await getSharedWhitelist(true);
+    if (whitelist.size > 0) {
+      console.log(`[Whitelist] ${whitelist.size} shared whitelist words loaded`);
+    }
+
     // Fetch
     const items = await fetchAllItems(companyId, (count, total, page) => {
       progressFill.style.width = `${Math.min((page / 10) * 100, 90)}%`;
@@ -604,30 +624,25 @@ async function runAudit() {
     // Analyze
     const spellChecker = new SwedishSpellChecker();
     const brandValidator = new BrandValidationManager(null);
-    const useAI = document.getElementById('aiEnabled').checked && hasApiKey;
     const results = [];
 
-    aiStats = { calls: 0, errors: 0, found: 0 };
+    ltStats = { calls: 0, errors: 0, found: 0 };
 
-    const CONCURRENCY = useAI ? 5 : items.length; // 5 parallel AI calls, or all at once for offline
+    const CONCURRENCY = 5; // 5 parallel LanguageTool calls (respects rate limiter)
     for (let i = 0; i < items.length; i += CONCURRENCY) {
       const batch = items.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(item => analyzeItem(item, spellChecker, brandValidator, useAI))
+        batch.map(item => analyzeItem(item, spellChecker, brandValidator))
       );
       results.push(...batchResults);
       const pctDone = 90 + (results.length / items.length) * 10;
       progressFill.style.width = `${pctDone}%`;
-      progressText.textContent = useAI
-        ? `AI analyzing ${results.length} / ${items.length}...`
-        : `Analyzing ${results.length} / ${items.length}...`;
-      if (useAI) await sleep(50); // small delay between AI batches
+      progressText.textContent = `Spellcheck ${results.length} / ${items.length}... (LT: ${ltStats.calls} req, ${ltStats.found} found)`;
     }
 
     progressFill.style.width = '100%';
-    const aiInfo = useAI ? ` | AI: ${aiStats.calls} calls, ${aiStats.found} issues found, ${aiStats.errors} errors` : '';
-    progressText.textContent = `Done! Analyzed ${results.length} items${useAI ? ' (with AI spellcheck)' : ''}.${aiInfo}`;
-    if (useAI) console.log('[AI Stats]', aiStats);
+    progressText.textContent = `Done! ${results.length} items | LanguageTool: ${ltStats.calls} requests, ${ltStats.found} spelling issues, ${ltStats.errors} errors`;
+    console.log('[LT Stats]', ltStats);
 
     render(results, items.length);
 

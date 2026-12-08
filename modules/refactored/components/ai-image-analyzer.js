@@ -16,6 +16,12 @@
 // Note: AI Rules System v2.0 functions accessed via window.getAIRulesManager() 
 // to ensure we use the singleton instance loaded in content.js
 import { escapeHTML } from '../../core/html-escape.js';
+import {
+  parseNumericValue,
+  normalizeConfidence,
+  isDistinctiveMaterial,
+  extractObjectTypeFromTitle
+} from './parse-helpers.js';
 
 export class AIImageAnalyzer {
   constructor(apiManager, options = {}) {
@@ -659,8 +665,8 @@ VIKTIGT — detta är ett UTKAST:
       condition: data.condition || '',
       artist: data.artist || null,
       keywords: data.keywords || '',
-      estimate: this.parseNumericValue(data.estimate),
-      reserve: this.parseNumericValue(data.reserve),
+      estimate: parseNumericValue(data.estimate),
+      reserve: parseNumericValue(data.reserve),
       materials: data.materials || '',
       period: data.period || '',
       visualObservations: {
@@ -673,18 +679,18 @@ VIKTIGT — detta är ett UTKAST:
         style: data.visualObservations?.style || ''
       },
       confidence: {
-        objectIdentification: this.normalizeConfidence(data.confidence?.objectIdentification),
-        materialAssessment: this.normalizeConfidence(data.confidence?.materialAssessment),
-        conditionAssessment: this.normalizeConfidence(data.confidence?.conditionAssessment),
-        artistAttribution: this.normalizeConfidence(data.confidence?.artistAttribution),
-        periodEstimation: this.normalizeConfidence(data.confidence?.periodEstimation),
-        estimate: this.normalizeConfidence(data.confidence?.estimate)
+        objectIdentification: normalizeConfidence(data.confidence?.objectIdentification),
+        materialAssessment: normalizeConfidence(data.confidence?.materialAssessment),
+        conditionAssessment: normalizeConfidence(data.confidence?.conditionAssessment),
+        artistAttribution: normalizeConfidence(data.confidence?.artistAttribution),
+        periodEstimation: normalizeConfidence(data.confidence?.periodEstimation),
+        estimate: normalizeConfidence(data.confidence?.estimate)
       },
       imageQuality: {
-        clarity: this.normalizeConfidence(data.imageQuality?.clarity),
-        lighting: this.normalizeConfidence(data.imageQuality?.lighting),
-        angle: this.normalizeConfidence(data.imageQuality?.angle),
-        completeness: this.normalizeConfidence(data.imageQuality?.completeness)
+        clarity: normalizeConfidence(data.imageQuality?.clarity),
+        lighting: normalizeConfidence(data.imageQuality?.lighting),
+        angle: normalizeConfidence(data.imageQuality?.angle),
+        completeness: normalizeConfidence(data.imageQuality?.completeness)
       },
       reasoning: data.reasoning || '',
       analysisType: 'image',
@@ -963,13 +969,13 @@ VIKTIGT — detta är ett UTKAST:
     }
     
     // Priority 2: Object type (from visualObservations or extract from title)
-    const objectType = analysis.visualObservations?.objectType || this.extractObjectTypeFromTitle(analysis.title);
+    const objectType = analysis.visualObservations?.objectType || extractObjectTypeFromTitle(analysis.title);
     if (objectType) {
       terms.push(objectType);
     }
     
     // Priority 3: Material
-    if (analysis.materials && this.isDistinctiveMaterial(analysis.materials)) {
+    if (analysis.materials && isDistinctiveMaterial(analysis.materials)) {
       terms.push(analysis.materials);
     }
     
@@ -979,69 +985,6 @@ VIKTIGT — detta är ett UTKAST:
     }
     
     return terms.slice(0, 4).join(' ').trim();
-  }
-
-  /**
-   * Extract object type from title as fallback
-   */
-  extractObjectTypeFromTitle(title) {
-    if (!title) return '';
-    
-    const objectTypes = [
-      'bägare', 'vas', 'skål', 'fat', 'tallrik', 'kopp', 'kanna',
-      'lampa', 'ljusstake', 'spegel', 'klocka', 'ur', 'smycke', 'ring',
-      'halsband', 'brosch', 'armband', 'skulptur', 'figurin',
-      'tavla', 'målning', 'litografi', 'grafik', 'teckning'
-    ];
-    
-    const lowerTitle = title.toLowerCase();
-    for (const type of objectTypes) {
-      if (lowerTitle.includes(type)) {
-        return type;
-      }
-    }
-    
-    // Fallback: use first word
-    return title.split(/[,\s]+/)[0] || '';
-  }
-
-  /**
-   * Check if material is distinctive enough for search
-   */
-  isDistinctiveMaterial(material) {
-    const distinctiveMaterials = [
-      'silver', 'guld', 'brons', 'koppar', 'mässing', 'tenn',
-      'porslin', 'stengods', 'keramik', 'glas', 'kristall',
-      'marmor', 'granit', 'onyx', 'alabaster',
-      'mahogny', 'ek', 'björk', 'teak', 'rosenträ'
-    ];
-    
-    const lowerMaterial = material.toLowerCase();
-    return distinctiveMaterials.some(dm => lowerMaterial.includes(dm));
-  }
-
-  /**
-   * Parse numeric value from string or number
-   */
-  parseNumericValue(value) {
-    if (typeof value === 'number') {
-      return value;
-    }
-    if (typeof value === 'string') {
-      const parsed = parseInt(value.replace(/[^\d]/g, ''), 10);
-      return isNaN(parsed) ? null : parsed;
-    }
-    return null;
-  }
-
-  /**
-   * Normalize confidence values to 0.0-1.0 range
-   */
-  normalizeConfidence(value) {
-    if (typeof value === 'number') {
-      return Math.max(0, Math.min(1, value));
-    }
-    return 0.5; // Default confidence
   }
 
   /**
@@ -1141,69 +1084,6 @@ VIKTIGT — detta är ett UTKAST:
   }
 
   /**
-   * Generate image upload UI HTML (original single image method)
-   */
-  generateImageUploadUI(containerId, options = {}) {
-    const config = {
-      showPreview: true,
-      allowMultiple: false,
-      dragAndDrop: true,
-      ...options
-    };
-
-    return `
-      <div class="ai-image-analyzer" id="${containerId}">
-        <div class="ai-image-analyzer__upload-section">
-          <div class="ai-image-analyzer__upload-zone" id="${containerId}-drop-zone">
-            <div class="ai-image-analyzer__upload-icon">📸</div>
-            <div class="ai-image-analyzer__upload-text">
-              <h4>Ladda upp bild för analys</h4>
-              <p>Dra och släpp bild här eller klicka för att välja</p>
-              <small>Stödda format: JPG, PNG, WebP • Max storlek: 10MB</small>
-            </div>
-            <input 
-              type="file" 
-              accept="image/*" 
-              id="${containerId}-input"
-              class="ai-image-analyzer__file-input"
-              ${config.allowMultiple ? 'multiple' : ''}
-            >
-          </div>
-          
-          ${config.showPreview ? `
-            <div class="ai-image-analyzer__preview" id="${containerId}-preview" style="display: none;">
-              <div class="ai-image-analyzer__preview-header">
-                <h5>Vald bild:</h5>
-                <button type="button" class="ai-image-analyzer__remove-btn" id="${containerId}-remove">
-                  ✕ Ta bort
-                </button>
-              </div>
-              <div class="ai-image-analyzer__preview-content">
-                <img id="${containerId}-preview-img" class="ai-image-analyzer__preview-image" alt="Preview">
-                <div class="ai-image-analyzer__file-info" id="${containerId}-file-info"></div>
-              </div>
-            </div>
-          ` : ''}
-        </div>
-        
-        <div class="ai-image-analyzer__analysis-section" id="${containerId}-analysis" style="display: none;">
-          <div class="ai-image-analyzer__processing" id="${containerId}-processing" style="display: none;">
-            <div class="ai-image-analyzer__spinner"></div>
-            <div class="ai-image-analyzer__processing-text">
-              <h4>🔍 Analyserar bilden...</h4>
-              <p>Detta kan ta upp till 30 sekunder</p>
-            </div>
-          </div>
-          
-          <div class="ai-image-analyzer__results" id="${containerId}-results" style="display: none;">
-            <!-- Results will be populated here -->
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  /**
    * Attach event listeners to multiple image upload UI
    */
   attachMultipleImageUploadListeners(containerId, callback) {
@@ -1269,71 +1149,6 @@ VIKTIGT — detta är ett UTKAST:
         });
       }
     });
-
-  }
-
-  /**
-   * Attach event listeners to image upload UI (original single image method)
-   */
-  attachImageUploadListeners(containerId, callback) {
-    const container = document.getElementById(containerId);
-    if (!container) {
-      console.error('Container not found:', containerId);
-      return;
-    }
-
-    const dropZone = container.querySelector(`#${containerId}-drop-zone`);
-    const fileInput = container.querySelector(`#${containerId}-input`);
-    const preview = container.querySelector(`#${containerId}-preview`);
-    const previewImg = container.querySelector(`#${containerId}-preview-img`);
-    const fileInfo = container.querySelector(`#${containerId}-file-info`);
-    const removeBtn = container.querySelector(`#${containerId}-remove`);
-
-    if (!dropZone || !fileInput) {
-      console.error('Required elements not found in container');
-      return;
-    }
-
-    // File input change
-    fileInput.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (file) {
-        this.handleImageSelection(file, preview, previewImg, fileInfo, callback);
-      }
-    });
-
-    // Drop zone click
-    dropZone.addEventListener('click', () => {
-      fileInput.click();
-    });
-
-    // Drag and drop
-    dropZone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropZone.classList.add('ai-image-analyzer__upload-zone--dragover');
-    });
-
-    dropZone.addEventListener('dragleave', (e) => {
-      e.preventDefault();
-      dropZone.classList.remove('ai-image-analyzer__upload-zone--dragover');
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropZone.classList.remove('ai-image-analyzer__upload-zone--dragover');
-      
-      const files = e.dataTransfer.files;
-      if (files.length > 0) {
-        this.handleImageSelection(files[0], preview, previewImg, fileInfo, callback);
-      }
-    });
-
-    // Remove button
-    if (removeBtn) {
-      removeBtn.addEventListener('click', () => {
-        this.clearImageSelection(fileInput, preview, callback);
-      });
-    }
 
   }
 
@@ -1412,55 +1227,6 @@ VIKTIGT — detta är ett UTKAST:
   }
 
   /**
-   * Handle image selection (original single image method)
-   */
-  handleImageSelection(file, preview, previewImg, fileInfo, callback) {
-
-    // Validate file
-    const validation = this.validateImageFile(file);
-    if (!validation.isValid) {
-      alert('Bildfel: ' + validation.errors.join('. '));
-      return;
-    }
-
-    // Show preview
-    if (preview && previewImg && fileInfo) {
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        previewImg.src = e.target.result;
-        fileInfo.innerHTML = `
-          <strong>${escapeHTML(file.name)}</strong><br>
-          ${escapeHTML(this.formatFileSize(file.size))} • ${escapeHTML(file.type)}
-        `;
-        preview.style.display = 'block';
-      };
-      reader.readAsDataURL(file);
-    }
-
-    // Call callback with selected file
-    if (callback && typeof callback === 'function') {
-      callback(file);
-    }
-  }
-
-  /**
-   * Clear image selection
-   */
-  clearImageSelection(fileInput, preview, callback) {
-    fileInput.value = '';
-    if (preview) {
-      preview.style.display = 'none';
-    }
-    
-    this.currentImage = null;
-    this.analysisResult = null;
-    
-    if (callback && typeof callback === 'function') {
-      callback(null);
-    }
-  }
-
-  /**
    * Format file size for display
    */
   formatFileSize(bytes) {
@@ -1469,155 +1235,6 @@ VIKTIGT — detta är ett UTKAST:
     const sizes = ['Bytes', 'KB', 'MB', 'GB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  }
-
-  /**
-   * Show processing state
-   */
-  showProcessingState(containerId) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    const analysisSection = container.querySelector(`#${containerId}-analysis`);
-    const processingDiv = container.querySelector(`#${containerId}-processing`);
-    const resultsDiv = container.querySelector(`#${containerId}-results`);
-
-    if (analysisSection) analysisSection.style.display = 'block';
-    if (processingDiv) processingDiv.style.display = 'block';
-    if (resultsDiv) resultsDiv.style.display = 'none';
-  }
-
-  /**
-   * Show analysis results
-   */
-  showAnalysisResults(containerId, analysisResult, sureScore = null) {
-    const container = document.getElementById(containerId);
-    if (!container) return;
-
-    const processingDiv = container.querySelector(`#${containerId}-processing`);
-    const resultsDiv = container.querySelector(`#${containerId}-results`);
-
-    if (processingDiv) processingDiv.style.display = 'none';
-    if (resultsDiv) {
-      resultsDiv.style.display = 'block';
-      resultsDiv.innerHTML = this.generateAnalysisResultsHTML(analysisResult, sureScore);
-    }
-  }
-
-  /**
-   * Generate HTML for analysis results
-   */
-  generateAnalysisResultsHTML(analysis, sureScore) {
-    const sureScoreHTML = sureScore ? `
-      <div class="ai-image-analyzer__sure-score">
-        <h4>🎯 Sure Score: ${Math.round(sureScore.sureScore * 100)}%</h4>
-        <div class="sure-score-level sure-score-level--${sureScore.confidenceLevel.toLowerCase().replace(' ', '-')}">
-          ${sureScore.confidenceLevel} säkerhet
-        </div>
-        <p class="sure-score-recommendation">${sureScore.recommendation}</p>
-      </div>
-    ` : '';
-
-    return `
-      ${sureScoreHTML}
-      
-      <div class="ai-image-analyzer__analysis-fields">
-        <div class="analysis-field">
-          <label>Titel:</label>
-          <input type="text" value="${this.escapeHtml(analysis.title)}" readonly>
-        </div>
-        
-        <div class="analysis-field">
-          <label>Beskrivning:</label>
-          <textarea rows="3" readonly>${this.escapeHtml(analysis.description)}</textarea>
-        </div>
-        
-        <div class="analysis-field">
-          <label>Skick:</label>
-          <input type="text" value="${this.escapeHtml(analysis.condition)}" readonly>
-        </div>
-        
-        ${analysis.artist ? `
-          <div class="analysis-field">
-            <label>Konstnär/Formgivare:</label>
-            <input type="text" value="${this.escapeHtml(analysis.artist)}" readonly>
-          </div>
-        ` : ''}
-        
-        <div class="analysis-field">
-          <label>Material:</label>
-          <input type="text" value="${this.escapeHtml(analysis.materials)}" readonly>
-        </div>
-        
-        ${analysis.period ? `
-          <div class="analysis-field">
-            <label>Period:</label>
-            <input type="text" value="${this.escapeHtml(analysis.period)}" readonly>
-          </div>
-        ` : ''}
-        
-        ${analysis.estimate ? `
-          <div class="analysis-field">
-            <label>Uppskattat värde:</label>
-            <input type="text" value="${analysis.estimate} SEK" readonly>
-          </div>
-        ` : ''}
-        
-        ${analysis.reserve ? `
-          <div class="analysis-field">
-            <label>Reserv:</label>
-            <input type="text" value="${analysis.reserve} SEK" readonly>
-          </div>
-        ` : ''}
-      </div>
-      
-      <div class="ai-image-analyzer__visual-observations">
-        <h5>👁️ Visuella observationer:</h5>
-        <ul>
-          ${analysis.visualObservations.objectType ? `<li><strong>Objekttyp:</strong> ${analysis.visualObservations.objectType}</li>` : ''}
-          ${analysis.visualObservations.primaryMaterial ? `<li><strong>Material:</strong> ${analysis.visualObservations.primaryMaterial}</li>` : ''}
-          ${analysis.visualObservations.colorScheme ? `<li><strong>Färger:</strong> ${analysis.visualObservations.colorScheme}</li>` : ''}
-          ${analysis.visualObservations.markings ? `<li><strong>Märkningar:</strong> ${analysis.visualObservations.markings}</li>` : ''}
-          ${analysis.visualObservations.dimensions ? `<li><strong>Proportioner:</strong> ${analysis.visualObservations.dimensions}</li>` : ''}
-          ${analysis.visualObservations.style ? `<li><strong>Stil:</strong> ${analysis.visualObservations.style}</li>` : ''}
-        </ul>
-      </div>
-      
-      ${analysis.reasoning ? `
-        <div class="ai-image-analyzer__reasoning">
-          <h5>🔍 Bildanalys:</h5>
-          <p><em>${this.escapeHtml(analysis.reasoning)}</em></p>
-        </div>
-      ` : ''}
-    `;
-  }
-
-  /**
-   * Escape HTML for safe display (delegates to centralized utility)
-   */
-  escapeHtml(text) {
-    return escapeHTML(text);
-  }
-
-  /**
-   * Get current image data
-   */
-  getCurrentImage() {
-    return this.currentImage;
-  }
-
-  /**
-   * Get current analysis result
-   */
-  getCurrentAnalysis() {
-    return this.analysisResult;
-  }
-
-  /**
-   * Check if currently processing
-   */
-  isCurrentlyProcessing() {
-    return this.isProcessing;
   }
 
   /**

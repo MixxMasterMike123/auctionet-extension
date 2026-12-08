@@ -189,6 +189,9 @@ export class EnhanceAllManager {
         resolve({ success: false, error: 'timeout' });
       }, 45000); // 45s timeout
 
+      // background.js sanitizes 5-family requests: strips `temperature` and
+      // picks the thinking mode per model (Opus 5.5 → low effort, Sonnet 5.5 →
+      // between_tools, Haiku 5.5 → disabled) and strips thinking blocks.
       chrome.runtime.sendMessage({
         type: 'anthropic-fetch',
         body: {
@@ -207,11 +210,12 @@ export class EnhanceAllManager {
         }
       }, (response) => {
         clearTimeout(timeout);
+        const textBlock = response?.data?.content?.find?.(b => b?.type === 'text' && b.text);
         if (chrome.runtime.lastError) {
           console.error('[EnhanceAll] Chrome runtime error:', chrome.runtime.lastError.message);
           resolve({ success: false, error: chrome.runtime.lastError.message });
-        } else if (response?.success && response.data?.content?.[0]?.text) {
-          resolve({ success: true, text: response.data.content[0].text });
+        } else if (response?.success && textBlock) {
+          resolve({ success: true, text: textBlock.text });
         } else {
           const errorMsg = response?.error || response?.data?.error?.message || 'Unknown';
           resolve({ success: false, error: errorMsg });
@@ -229,7 +233,7 @@ export class EnhanceAllManager {
     // Opus overloaded → fall back to Sonnet immediately
     if (isOverloaded && model.includes('opus')) {
       console.warn(`[EnhanceAll] Opus overloaded — falling back to Sonnet`);
-      return this._callAPI('claude-sonnet-4-5', systemPrompt, userMessage, maxTokens, temperature);
+      return this._callAPI('claude-sonnet-5-5', systemPrompt, userMessage, maxTokens, temperature);
     }
 
     if (result.error !== 'timeout') {
@@ -279,10 +283,10 @@ Svara med ENBART ett JSON-objekt (på svenska), ingen annan text:
 {"years":"födelseår–dödsår","biography":"kort biografi max 80 ord","style":["stil1","stil2"],"notableWorks":["verk1","verk2"]}`;
 
     const response = await this._callAPI(
-      'claude-opus-4-6',
+      'claude-opus-5-5',
       'Du är en konstexpert. Svara ALLTID med valid JSON. Inga kommentarer utanför JSON.',
       prompt,
-      250,
+      1200, // headroom for Opus 5.5's low-effort thinking + ~250-token JSON
       0.2
     );
 

@@ -12,12 +12,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   const ownCompanyInput = document.getElementById('own-company-id');
   const saveOwnCompanyButton = document.getElementById('save-own-company');
   const enablePubScannerCheckbox = document.getElementById('enable-pub-scanner');
+  const pubScanSpellEngineSelect = document.getElementById('pub-scan-spell-engine');
   const dashboardTokenInput = document.getElementById('dashboard-token');
   const saveDashboardTokenButton = document.getElementById('save-dashboard-token');
   const outletSupabaseUrlInput = document.getElementById('outlet-supabase-url');
   const outletSupabaseKeyInput = document.getElementById('outlet-supabase-key');
   const saveOutletConfigButton = document.getElementById('save-outlet-config');
   const spellcheckWorkerUrlInput = document.getElementById('spellcheck-worker-url');
+  const spellcheckWorkerTokenInput = document.getElementById('spellcheck-worker-token');
   const saveSpellcheckConfigButton = document.getElementById('save-spellcheck-config');
 
   const adminUI = document.getElementById('admin-ui');
@@ -32,6 +34,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   await loadOutletConfig();
   await loadSpellcheckConfig();
   await renderAdminUI();
+  await initTabs();
+  await updateConfigDots();
 
   // Check extension status
   await checkExtensionStatus();
@@ -43,6 +47,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   showDashboardCheckbox.addEventListener('change', saveShowDashboardSetting);
   saveOwnCompanyButton.addEventListener('click', saveOwnCompanySetting);
   enablePubScannerCheckbox.addEventListener('change', savePubScannerSetting);
+  pubScanSpellEngineSelect.addEventListener('change', savePubScanSpellEngine);
   saveDashboardTokenButton.addEventListener('click', saveDashboardToken);
   saveOutletConfigButton.addEventListener('click', saveOutletConfig);
   saveSpellcheckConfigButton.addEventListener('click', saveSpellcheckConfig);
@@ -55,6 +60,57 @@ document.addEventListener('DOMContentLoaded', async () => {
   apiKeyInput.addEventListener('input', () => {
     clearStatus();
   });
+  // Refresh the configured-dots shortly after any connection save completes
+  ['save-key', 'save-own-company', 'save-dashboard-token', 'save-outlet-config', 'save-spellcheck-config'].forEach(id => {
+    document.getElementById(id).addEventListener('click', () => setTimeout(updateConfigDots, 400));
+  });
+
+  // ─── Tabs ──────────────────────────────────────────────────────
+
+  async function initTabs() {
+    const buttons = document.querySelectorAll('.tab-btn');
+    const activate = (tabId) => {
+      buttons.forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === tabId));
+    };
+    buttons.forEach(btn => {
+      btn.addEventListener('click', () => {
+        activate(btn.dataset.tab);
+        chrome.storage.local.set({ popupActiveTab: btn.dataset.tab }).catch(() => {});
+      });
+    });
+    try {
+      const { popupActiveTab } = await chrome.storage.local.get('popupActiveTab');
+      if (popupActiveTab && document.getElementById(popupActiveTab)) {
+        activate(popupActiveTab);
+      }
+    } catch (error) {
+      // Keep default tab
+    }
+  }
+
+  // ─── Configured-indicator dots (Anslutningar tab) ──────────────
+
+  async function updateConfigDots() {
+    try {
+      const local = await chrome.storage.local.get(['anthropicApiKey', 'dashboardApiToken', 'outletApiUrl', 'outletApiToken', 'spellcheckWorkerUrl']);
+      const sync = await chrome.storage.sync.get(['ownCompanyId']);
+      const setDot = (id, ok) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle('conn-dot--ok', !!ok);
+      };
+      setDot('dot-api', local.anthropicApiKey);
+      // First-run help: expand the API card until a key is configured
+      const apiCard = document.getElementById('card-api');
+      if (apiCard && !local.anthropicApiKey) apiCard.open = true;
+      setDot('dot-company', sync.ownCompanyId);
+      setDot('dot-dashboard', local.dashboardApiToken);
+      setDot('dot-outlet', local.outletApiUrl && local.outletApiToken);
+      setDot('dot-spellcheck', local.spellcheckWorkerUrl);
+    } catch (error) {
+      console.error('Error updating config indicators:', error);
+    }
+  }
 
   async function loadApiKey() {
     try {
@@ -119,7 +175,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           type: 'anthropic-fetch',
           apiKey: apiKey,
           body: {
-            model: 'claude-haiku-4-5', // Haiku — cheapest model, sufficient for connection test
+            model: 'claude-haiku-5-5', // Haiku — cheapest model, sufficient for connection test
             max_tokens: 10,
             messages: [{
               role: 'user',
@@ -184,26 +240,36 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function updateExtensionStatus(status) {
-    let statusHtml = '';
-    
+    const hintEl = document.getElementById('extension-status-hint');
+    let pillClass = 'status-pill--warning';
+    let pillText = 'Kontrollerar…';
+    let hint = '';
+
     switch (status) {
       case 'ready':
-        statusHtml = '<div class="status success"><strong>✅ Ready to use!</strong><br>Extension is active on this page.</div>';
+        pillClass = 'status-pill--ready';
+        pillText = '● Aktiv';
+        hint = '';
         break;
       case 'wrong-page':
-        statusHtml = '<div class="status warning"><strong>⚠️ Wrong page</strong><br>Navigate to an Auctionet item edit page to use the extension.</div>';
+        pillClass = 'status-pill--warning';
+        pillText = '● Fel sida';
+        hint = 'Gå till en redigeringssida för föremål på Auctionet.';
         break;
       case 'no-api-key':
-        statusHtml = '<div class="status error"><strong>❌ No API key</strong><br>Please enter your Anthropic API key above.</div>';
+        pillClass = 'status-pill--error';
+        pillText = '● API-nyckel saknas';
+        hint = 'Lägg in din Anthropic API-nyckel under Anslutningar.';
         break;
       case 'error':
-        statusHtml = '<div class="status error"><strong>❌ Error</strong><br>There was an error checking the extension status.</div>';
+        pillClass = 'status-pill--error';
+        pillText = '● Fel';
+        hint = 'Kunde inte kontrollera status.';
         break;
-      default:
-        statusHtml = '<div class="status warning"><strong>Checking...</strong></div>';
     }
-    
-    extensionStatus.innerHTML = statusHtml;
+
+    extensionStatus.innerHTML = `<span class="status-pill ${pillClass}">${escapeHTML(pillText)}</span>`;
+    if (hintEl) hintEl.textContent = hint;
   }
 
   function showStatus(message, type) {
@@ -337,9 +403,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       const result = await chrome.storage.local.get(['enablePubScanner']);
       // Default to false (disabled) — opt-in to avoid unnecessary API costs
       enablePubScannerCheckbox.checked = result.enablePubScanner === true;
+      const { pubScanSpellEngine } = await chrome.storage.local.get(['pubScanSpellEngine']);
+      pubScanSpellEngineSelect.value = pubScanSpellEngine === 'haiku' ? 'haiku' : 'languagetool';
     } catch (error) {
       console.error('Error loading pub scanner setting:', error);
       enablePubScannerCheckbox.checked = false;
+    }
+  }
+
+  async function savePubScanSpellEngine() {
+    const engine = pubScanSpellEngineSelect.value === 'haiku' ? 'haiku' : 'languagetool';
+    try {
+      await chrome.storage.local.set({ pubScanSpellEngine: engine });
+      showStatus(engine === 'haiku' ? 'Skannern använder Claude Haiku 5.5 för stavning.' : 'Skannern använder LanguageTool för stavning.', 'success');
+    } catch (error) {
+      console.error('Error saving spell engine:', error);
     }
   }
 
@@ -350,7 +428,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (isEnabled) {
         showStatus('Publiceringskontroll aktiverad. Nästa skanning startar inom 30 min.', 'success');
       } else {
-        showStatus('Publiceringskontroll avaktiverad.', 'success');
+        showStatus('Publiceringskontroll avaktiverad — inga automatiska skanningar körs.', 'success');
       }
     } catch (error) {
       console.error('Error saving pub scanner setting:', error);
@@ -579,12 +657,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function loadOutletConfig() {
     try {
-      const result = await chrome.storage.local.get(['outletSupabaseUrl', 'outletSupabaseServiceKey']);
-      if (result.outletSupabaseUrl) {
-        outletSupabaseUrlInput.value = result.outletSupabaseUrl;
+      const result = await chrome.storage.local.get(['outletApiUrl', 'outletApiToken']);
+      if (result.outletApiUrl) {
+        outletSupabaseUrlInput.value = result.outletApiUrl;
       }
-      if (result.outletSupabaseServiceKey) {
-        outletSupabaseKeyInput.value = result.outletSupabaseServiceKey;
+      if (result.outletApiToken) {
+        outletSupabaseKeyInput.value = result.outletApiToken;
       }
     } catch (error) {
       console.error('Error loading outlet config:', error);
@@ -600,8 +678,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       saveOutletConfigButton.textContent = 'Sparar...';
 
       await chrome.storage.local.set({
-        outletSupabaseUrl: url || '',
-        outletSupabaseServiceKey: key || ''
+        outletApiUrl: url || '',
+        outletApiToken: key || ''
       });
 
       showStatus(url && key ? 'SaS Outlet-konfiguration sparad!' : 'SaS Outlet-konfiguration borttagen.', 'success');
@@ -615,8 +693,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function loadSpellcheckConfig() {
     try {
-      const { spellcheckWorkerUrl } = await chrome.storage.local.get('spellcheckWorkerUrl');
+      const { spellcheckWorkerUrl, spellcheckWorkerToken } =
+        await chrome.storage.local.get(['spellcheckWorkerUrl', 'spellcheckWorkerToken']);
       if (spellcheckWorkerUrl) spellcheckWorkerUrlInput.value = spellcheckWorkerUrl;
+      if (spellcheckWorkerToken) spellcheckWorkerTokenInput.value = spellcheckWorkerToken;
     } catch (error) {
       console.error('Error loading spellcheck config:', error);
     }
@@ -624,10 +704,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   async function saveSpellcheckConfig() {
     const url = spellcheckWorkerUrlInput.value.trim().replace(/\/$/, '');
+    const token = spellcheckWorkerTokenInput.value.trim();
     try {
       saveSpellcheckConfigButton.disabled = true;
       saveSpellcheckConfigButton.textContent = 'Sparar...';
-      await chrome.storage.local.set({ spellcheckWorkerUrl: url || '' });
+      await chrome.storage.local.set({ spellcheckWorkerUrl: url || '', spellcheckWorkerToken: token || '' });
       showStatus(url ? 'Stavningsbackend sparad!' : 'Stavningsbackend borttagen.', 'success');
     } catch (error) {
       showStatus('Fel vid sparande: ' + error.message, 'error');

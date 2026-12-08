@@ -19,6 +19,11 @@
     return;
   }
 
+  // Shared comment-UI helpers (used by KPI/comment feed rendering below).
+  // Dynamic import from a classic script — mirrors content-script.js's pattern.
+  const { getInitials, getAvatarColor, relativeTimestamp, safeHref } =
+    await import(chrome.runtime.getURL('modules/core/comment-ui-helpers.js'));
+  const { escapeHTML } = await import(chrome.runtime.getURL('modules/core/html-escape.js'));
 
   // ─── Utility ──────────────────────────────────────────────────────
 
@@ -57,36 +62,8 @@
     });
   }
 
-  function parseNumber(str) {
-    if (!str) return 0;
-    // Handle Swedish number format: "1 413,24" or "1112" or "15,5"
-    const cleaned = str.replace(/[^\d,.-]/g, '').replace(',', '.');
-    return parseFloat(cleaned) || 0;
-  }
-
   function formatSEK(num) {
     return Math.round(num).toLocaleString('sv-SE');
-  }
-
-  function pctChange(current, previous) {
-    if (!previous || previous === 0) return null;
-    return ((current - previous) / previous) * 100;
-  }
-
-  function trendHTML(pct, inverted = false) {
-    if (pct === null) return '';
-    const isGood = inverted ? pct < 0 : pct > 0;
-    const cls = Math.abs(pct) < 1 ? 'ext-trend-flat' : (isGood ? 'ext-trend-up' : 'ext-trend-down');
-    const arrow = pct > 1 ? '▲' : pct < -1 ? '▼' : '—';
-    return `<span class="ext-insight-card__trend ${cls}">${arrow} ${Math.abs(pct).toFixed(1)}%</span>`;
-  }
-
-  function yoyItemHTML(label, pct, inverted = false) {
-    if (pct === null) return '';
-    const isGood = inverted ? pct < 0 : pct > 0;
-    const cls = Math.abs(pct) < 1 ? 'ext-yoy-flat' : (isGood ? 'ext-yoy-up' : 'ext-yoy-down');
-    const arrow = pct > 1 ? '▲' : pct < -1 ? '▼' : '—';
-    return `<span class="ext-pipeline__yoy-item ${cls}">${label}: ${arrow} ${Math.abs(pct).toFixed(0)}%</span>`;
   }
 
   // ─── DOM Scrapers ─────────────────────────────────────────────────
@@ -147,44 +124,6 @@
       comments.push({ employee, commentedText, commentedHref, postedAt, body, entityType });
     });
     return comments;
-  }
-
-  function getInitials(name) {
-    const parts = name.split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return '?';
-    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
-  }
-
-  function getAvatarColor(name) {
-    // Deterministic color from name hash
-    const colors = ['#006ccc', '#28a745', '#dc3545', '#e65100', '#6f42c1', '#17a2b8', '#d4a017', '#5a6268'];
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) {
-      hash = name.charCodeAt(i) + ((hash << 5) - hash);
-    }
-    return colors[Math.abs(hash) % colors.length];
-  }
-
-  function relativeTimestamp(postedAtText) {
-    // Parse "13 feb 2026 kl. 13:52 CET" or similar
-    const months = { jan: 0, feb: 1, mar: 2, apr: 3, maj: 4, jun: 5, jul: 6, aug: 7, sep: 8, okt: 9, nov: 10, dec: 11 };
-    const match = postedAtText.match(/(\d{1,2})\s+(\w{3})\s+(\d{4})\s+kl\.\s*(\d{1,2}):(\d{2})/);
-    if (!match) return postedAtText.replace(/^.*?(?=\d)/, '');
-    const [, day, mon, year, hour, min] = match;
-    const d = new Date(parseInt(year), months[mon.toLowerCase()] ?? 0, parseInt(day), parseInt(hour), parseInt(min));
-    const now = new Date();
-    const diffMs = now - d;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Just nu';
-    if (diffMins < 60) return `${diffMins} min sedan`;
-    if (diffHours < 24) return `${diffHours} tim sedan`;
-    if (diffDays === 1) return `Igår ${hour}:${min}`;
-    if (diffDays < 7) return `${diffDays} dagar sedan`;
-    return `${day} ${mon}`;
   }
 
   function entityBadgeHTML(type) {
@@ -587,16 +526,16 @@
       const truncatedBody = c.body.length > 140 ? c.body.substring(0, 140) + '...' : c.body;
 
       return `
-        <div class="ext-comment-item" data-href="${c.commentedHref || ''}">
-          <div class="ext-comment-item__avatar" style="background: ${avatarColor};">${initials}</div>
+        <div class="ext-comment-item" data-href="${escapeHTML(safeHref(c.commentedHref))}">
+          <div class="ext-comment-item__avatar" style="background: ${avatarColor};">${escapeHTML(initials)}</div>
           <div class="ext-comment-item__content">
             <div class="ext-comment-item__header">
-              <span class="ext-comment-item__name">${c.employee}</span>
+              <span class="ext-comment-item__name">${escapeHTML(c.employee)}</span>
               ${badge}
-              <span class="ext-comment-item__time">${relTime}</span>
+              <span class="ext-comment-item__time">${escapeHTML(relTime)}</span>
             </div>
-            <div class="ext-comment-item__entity-text">${c.commentedText}</div>
-            <div class="ext-comment-item__body">${truncatedBody}</div>
+            <div class="ext-comment-item__entity-text">${escapeHTML(c.commentedText)}</div>
+            <div class="ext-comment-item__body">${escapeHTML(truncatedBody)}</div>
           </div>
         </div>
       `;
@@ -737,11 +676,6 @@
     return insertAboveDatainsikter(node);
   }
 
-  function escapeHTML(s) {
-    if (s == null) return '';
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  }
-
   function truncateTitle(title, max) {
     if (!title) return '';
     // Strip leading item ID like "4901772. "
@@ -834,11 +768,38 @@
       }
     } catch (e) { /* backend not configured — use local only */ }
 
+    // Apply the learned whitelist at render time too. The scan cache only
+    // filters at scan time, so a word confirmed since (here, on the edit page,
+    // or by a colleague) would otherwise keep showing until the next scan.
+    const whitelist = new Set();
+    try {
+      const [local, shared] = await Promise.all([
+        new Promise(resolve => chrome.storage.local.get(PUB_SCAN_LOCAL_WHITELIST_KEY, r => resolve(r[PUB_SCAN_LOCAL_WHITELIST_KEY]))),
+        safeSendMessage({ type: 'spellcheck-fetch', method: 'GET', path: '/whitelist?status=active' })
+      ]);
+      Object.keys(local || {}).forEach(w => whitelist.add(w.toLowerCase()));
+      if (shared?.success && Array.isArray(shared.data)) {
+        shared.data.forEach(r => r?.word && whitelist.add(String(r.word).toLowerCase()));
+      }
+    } catch (e) { /* fail open — show unfiltered */ }
+    // Drops whitelisted words; returns null when the item has no issues left.
+    const stripWhitelisted = (item) => {
+      if (!whitelist.size) return item;
+      const issues = (item.issues || []).map(i => {
+        if (!(i && typeof i === 'object' && Array.isArray(i.spellWords))) return i;
+        const spellWords = i.spellWords.filter(sw => !whitelist.has((sw.word || '').toLowerCase()));
+        return spellWords.length ? { ...i, spellWords } : null;
+      }).filter(Boolean);
+      return issues.length ? { ...item, issues } : null;
+    };
+    const critical = (data.critical || []).map(stripWhitelisted).filter(Boolean);
+    const warnings = (data.warnings || []).map(stripWhitelisted).filter(Boolean);
+
     // Separate ignored from active
-    const activeCritical = (data.critical || []).filter(item => !ignoredItems[item.itemId]);
-    const activeWarnings = (data.warnings || []).filter(item => !ignoredItems[item.itemId]);
-    const ignoredCritical = (data.critical || []).filter(item => ignoredItems[item.itemId]);
-    const ignoredWarnings = (data.warnings || []).filter(item => ignoredItems[item.itemId]);
+    const activeCritical = critical.filter(item => !ignoredItems[item.itemId]);
+    const activeWarnings = warnings.filter(item => !ignoredItems[item.itemId]);
+    const ignoredCritical = critical.filter(item => ignoredItems[item.itemId]);
+    const ignoredWarnings = warnings.filter(item => ignoredItems[item.itemId]);
     const ignoredCount = ignoredCritical.length + ignoredWarnings.length;
 
     const passedCount = (data.passed || 0);
@@ -894,14 +855,18 @@
         const k = (sw.word || '').toLowerCase();
         if (!k || seenWords.has(k)) return false;
         seenWords.add(k); return true;
-      }).map(sw => `
-        <span class="ext-pubscan__spell-chip ext-pubscan__spell-ok" data-word="${escapeHTML(sw.word)}" data-confidence="${escapeHTML(sw.confidence || 'near-edit')}" data-item-id="${itemId}" data-tooltip="Rätt ord — lägg till i ordlistan" role="button" tabindex="0">
+      }).map(sw => {
+        const inner = `
           <span class="ext-pubscan__spell-word">${escapeHTML(sw.word)}</span>
           <span class="ext-pubscan__spell-arrow">→</span>
-          <span class="ext-pubscan__spell-sugg">${escapeHTML(sw.correction || '')}</span>
-          <span class="ext-pubscan__spell-check">✓</span>
-        </span>
-      `).join('');
+          <span class="ext-pubscan__spell-sugg">${escapeHTML(sw.correction || '')}</span>`;
+        // Curated-dictionary hits are real typos by construction — not
+        // learnable (same rule as the edit page's "Ignorera").
+        return sw.curated
+          ? `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--fixed" data-tooltip="Känd felstavning — rätta i föremålet">${inner}</span>`
+          : `<span class="ext-pubscan__spell-chip ext-pubscan__spell-ok" data-word="${escapeHTML(sw.word)}" data-confidence="${escapeHTML(sw.confidence || 'near-edit')}" data-item-id="${itemId}" data-tooltip="Rätt ord — lägg till i ordlistan" role="button" tabindex="0">${inner}
+          <span class="ext-pubscan__spell-check">✓</span></span>`;
+      }).join('');
       const spellRow = spellChips
         ? `<div class="ext-pubscan__spell-chips" data-spell-words="${escapeHTML(JSON.stringify(spellWords))}">${spellChips}</div>`
         : '';
@@ -919,8 +884,8 @@
       const { spellChips, spellRow } = buildSpellChips(item.issues, item.itemId);
 
       const ignoreBtn = showIgnore
-        ? `<span class="ext-pubscan__ignore-btn" data-item-id="${item.itemId}" title="Ignorera hela föremålet (lär inget)">✕</span>`
-        : `<span class="ext-pubscan__unignore-btn" data-item-id="${item.itemId}" title="Sluta ignorera">↩</span>`;
+        ? `<span class="ext-pubscan__ignore-btn" role="button" tabindex="0" aria-label="Ignorera föremålet" data-item-id="${item.itemId}" title="Ignorera hela föremålet (lär inget)">✕</span>`
+        : `<span class="ext-pubscan__unignore-btn" role="button" tabindex="0" aria-label="Sluta ignorera" data-item-id="${item.itemId}" title="Sluta ignorera">↩</span>`;
       const estimateLabel = item.estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD
         ? `<span class="ext-pubscan__estimate">💎 ${formatSEK(item.estimate)} SEK</span>`
         : (item.estimate > 0 ? `<span class="ext-pubscan__estimate">${formatSEK(item.estimate)} SEK</span>` : '');
@@ -1064,7 +1029,9 @@
     } catch (e) { /* no sticky errors */ }
 
     // Filter to only published items (not still in publishable queue) and not ignored
-    const publishedSticky = Object.values(stickyErrors).filter(e => e.isPublished && !ignoredItems[e.itemId]);
+    const publishedSticky = Object.values(stickyErrors)
+      .filter(e => e.isPublished && !ignoredItems[e.itemId])
+      .map(stripWhitelisted).filter(Boolean);
     let stickyHTML = '';
     if (publishedSticky.length > 0) {
       // Sort by firstDetectedAt (newest first)
@@ -1093,7 +1060,7 @@
               </div>
               <div class="ext-pubscan__issue-title">"${escapeHTML(truncateTitle(entry.title, 40))}"</div>
             </a>
-            <span class="ext-pubscan__ignore-btn ext-pubscan__ignore-btn--sticky" data-item-id="${entry.itemId}" data-sticky="true" title="Ignorera">✕</span>
+            <span class="ext-pubscan__ignore-btn ext-pubscan__ignore-btn--sticky" role="button" tabindex="0" aria-label="Ignorera föremålet" data-item-id="${entry.itemId}" data-sticky="true" title="Ignorera">✕</span>
             ${spellRow}
           </div>
         `;
@@ -1114,6 +1081,13 @@
         </div>
       `;
     }
+
+    // Remember what is expanded so a re-render (ignore/unignore, background
+    // scan finishing) doesn't collapse the list the user is working through.
+    const openGroupLabels = new Set(
+      [...container.querySelectorAll('.ext-pubscan__filter-row--active .ext-pubscan__filter-label')].map(el => el.textContent)
+    );
+    const ignoredWasOpen = container.querySelector('.ext-pubscan__ignored-items')?.style.display === 'block';
 
     container.innerHTML = `
       <div class="ext-pubscan__card">
@@ -1196,6 +1170,12 @@
       });
     }
 
+    // Restore the expanded state captured before the re-render.
+    container.querySelectorAll('.ext-pubscan__filter-row').forEach(row => {
+      if (openGroupLabels.has(row.querySelector('.ext-pubscan__filter-label')?.textContent)) row.click();
+    });
+    if (ignoredWasOpen) ignoredToggle?.click();
+
     // Wire up per-word ✓ chips — confirm one word as correct → shared whitelist.
     // Only that word is whitelisted; other flags on the same item are untouched.
     const spellOkBtns = container.querySelectorAll('.ext-pubscan__spell-ok');
@@ -1229,6 +1209,12 @@
         // freezing ignore_count at 1 so they could never reach the threshold.
         // (Promote pending words via the "Granska ordlista" review view.)
         if (status === 'active') {
+          container.querySelectorAll('.ext-pubscan__spell-ok').forEach(other => {
+            if ((other.dataset.word || '').toLowerCase() !== word.toLowerCase()) return;
+            const row = other.closest('.ext-pubscan__spell-chips');
+            other.remove();
+            if (row && !row.querySelector('.ext-pubscan__spell-chip')) row.remove();
+          });
           try {
             const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_LOCAL_WHITELIST_KEY, r => resolve(r[PUB_SCAN_LOCAL_WHITELIST_KEY])));
             const local = stored || {};
@@ -1244,8 +1230,18 @@
       });
     });
 
-    // Wire up ignore buttons (✕) — add item to ignored set and re-render
+    // Wire up ignore buttons (✕) — add item to ignored set and re-render.
+    // Keyboard accessibility: Enter/Space activates like the spell chips.
+    const wireButtonKeys = (btn) => {
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          btn.click();
+        }
+      });
+    };
     container.querySelectorAll('.ext-pubscan__ignore-btn').forEach(btn => {
+      wireButtonKeys(btn);
       btn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1279,6 +1275,7 @@
 
     // Wire up unignore buttons (↩) — remove item from ignored set and re-render
     container.querySelectorAll('.ext-pubscan__unignore-btn').forEach(btn => {
+      wireButtonKeys(btn);
       btn.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1318,7 +1315,7 @@
     if (oldArrow) oldArrow.remove();
 
     if (hasCritical || hasWarnings) {
-      const issueColor = hasCritical ? '#dc3545' : '#e65100';
+      const issueColor = hasCritical ? 'var(--aet-red)' : 'var(--aet-amber-deep)';
       navLink.style.color = issueColor;
       navLink.style.fontWeight = '600';
       if (icon) icon.style.color = issueColor;
@@ -1333,7 +1330,7 @@
       arrow.className = 'ext-pubscan-nav-arrow';
       arrow.textContent = ' ↓';
       arrow.title = 'Visa publiceringskontroll';
-      arrow.style.cssText = 'cursor: pointer; font-size: 14px; color: #006ccc; font-weight: 900; text-decoration: none;';
+      arrow.style.cssText = 'cursor: pointer; font-size: 14px; color: var(--aet-blue); font-weight: 900; text-decoration: none;';
       arrow.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -1359,22 +1356,32 @@
 
   function triggerPublicationScan() {
     // If results are already showing, keep them visible and just add an inline spinner
-    const header = document.querySelector('.ext-pubscan__header');
-    const runBtn = header?.querySelector('.ext-pubscan__run');
-    if (runBtn && !header.querySelector('.ext-pubscan__inline-progress')) {
-      runBtn.disabled = true;
-      runBtn.style.opacity = '0.5';
-      const progress = document.createElement('span');
-      progress.className = 'ext-pubscan__inline-progress';
-      progress.innerHTML = '<span class="ext-pubscan__spinner"></span> Skannar...';
-      // runBtn lives inside .ext-pubscan__header-actions, so insert relative to
-      // its actual parent (not `header`, which is no longer its direct parent).
-      runBtn.parentNode.insertBefore(progress, runBtn);
-    } else if (!header) {
+    if (!showInlineScanProgress('Skannar...')) {
       // No results yet — show the full loading screen
       renderPublicationLoading('Startar skanning...');
     }
     safeSendMessage({ type: 'run-publication-scan' });
+  }
+
+  // Show scan progress next to the "Kör nu" button, keeping the current
+  // results (and any expanded group) on screen. Returns false when there is
+  // no results header to attach to.
+  function showInlineScanProgress(text) {
+    const header = document.querySelector('.ext-pubscan__header');
+    const runBtn = header?.querySelector('.ext-pubscan__run');
+    if (!runBtn) return false;
+    let progress = header.querySelector('.ext-pubscan__inline-progress');
+    if (!progress) {
+      runBtn.disabled = true;
+      runBtn.style.opacity = '0.5';
+      progress = document.createElement('span');
+      progress.className = 'ext-pubscan__inline-progress';
+      // runBtn lives inside .ext-pubscan__header-actions, so insert relative to
+      // its actual parent (not `header`, which is no longer its direct parent).
+      runBtn.parentNode.insertBefore(progress, runBtn);
+    }
+    progress.innerHTML = `<span class="ext-pubscan__spinner"></span> ${escapeHTML(text)}`;
+    return true;
   }
 
   // ─── "Granska ordlista" — whitelist review modal ────────────────────
@@ -1521,13 +1528,9 @@
     if (area === 'local' && changes.publicationScanProgress) {
       const progress = changes.publicationScanProgress.newValue;
       if (progress) {
-        // Update inline progress if results are visible, otherwise full loading screen
-        const inlineProgress = document.querySelector('.ext-pubscan__inline-progress');
-        if (inlineProgress) {
-          inlineProgress.innerHTML = `<span class="ext-pubscan__spinner"></span> ${escapeHTML(progress)}`;
-        } else {
-          renderPublicationLoading(progress);
-        }
+        // Inline progress if results are visible (also for automatic scans —
+        // never wipe a list someone is working through), otherwise full loading screen
+        if (!showInlineScanProgress(progress)) renderPublicationLoading(progress);
       }
     }
   });
@@ -1538,7 +1541,7 @@
     if (document.visibilityState === 'visible') {
       const idleMinutes = (Date.now() - pubScanLastVisible) / 60000;
       if (idleMinutes >= 10) {
-        safeSendMessage({ type: 'run-publication-scan' });
+        safeSendMessage({ type: 'run-publication-scan', auto: true }); // automatic — respects the enablePubScanner setting
       }
     }
     pubScanLastVisible = Date.now();
@@ -1739,7 +1742,7 @@
     if (!container) return;
     container.innerHTML = `
       <div class="ext-warehouse__error">
-        Kunde inte hämta data: ${escHTML(message)}
+        Kunde inte hämta data: ${escapeHTML(message)}
         <button class="ext-warehouse__retry" onclick="this.closest('.ext-warehouse').remove()">Försök igen</button>
       </div>
     `;
@@ -1912,9 +1915,9 @@
       tryRenderAll();
 
       // Stop observing once everything has rendered
-      if (hasRenderedKPI && hasRenderedComments &&
-          hasStartedWarehouseFetch && hasStartedPublicationScan &&
-          hasRenderedDashboardAPI && hasMadeDatainsikterCollapsible) {
+      if (hasRenderedKPI && hasRenderedComments && hasStartedWarehouseFetch &&
+          hasStartedPublicationScan && hasRenderedDashboardAPI &&
+          hasMadeDatainsikterCollapsible) {
         observer.disconnect();
       }
     });

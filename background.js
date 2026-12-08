@@ -6,16 +6,19 @@ import { runBackgroundPublicationScan, recheckStickyErrors, PUB_SCAN_STICKY_KEY 
 (async () => {
   try {
     if (!chrome?.storage?.local) return; // Guard against missing storage API
+    if (!chrome?.storage?.sync) return;
+    const sync = await chrome.storage.sync.get(['anthropicApiKey']);
+    if (!sync.anthropicApiKey) return;
+    // Copy to local only if local is missing — never overwrite a newer local key
     const local = await chrome.storage.local.get(['anthropicApiKey']);
-    if (!local.anthropicApiKey && chrome?.storage?.sync) {
-      const sync = await chrome.storage.sync.get(['anthropicApiKey']);
-      if (sync.anthropicApiKey) {
-        await chrome.storage.local.set({ anthropicApiKey: sync.anthropicApiKey });
-        await chrome.storage.sync.remove('anthropicApiKey');
-      }
+    if (!local.anthropicApiKey) {
+      await chrome.storage.local.set({ anthropicApiKey: sync.anthropicApiKey });
     }
+    // Always purge the synced copy so the key never lingers in sync storage
+    await chrome.storage.sync.remove('anthropicApiKey');
   } catch (e) {
     // Non-critical: migration will retry on next startup
+    console.warn('[Background] API key migration failed:', e);
   }
 })();
 
@@ -24,19 +27,51 @@ import { runBackgroundPublicationScan, recheckStickyErrors, PUB_SCAN_STICKY_KEY 
 // regardless of whether the dashboard tab is open.
 // delayInMinutes: 1 ensures the first scan fires ~1 min after extension load/update.
 // Use get() to avoid creating duplicate alarms on service worker restart.
-chrome.alarms.get('publicationScan').then(existing => {
-  if (!existing) chrome.alarms.create('publicationScan', { delayInMinutes: 1, periodInMinutes: 30 });
-});
-chrome.alarms.get('stickyErrorRecheck').then(existing => {
-  if (!existing) chrome.alarms.create('stickyErrorRecheck', { delayInMinutes: 5, periodInMinutes: 20 });
+// The user's `enablePubScanner` preference (popup, default false) is authoritative.
+async function isPubScannerEnabled() {
+  try {
+    const { enablePubScanner } = await chrome.storage.local.get(['enablePubScanner']);
+    return enablePubScanner === true;
+  } catch {
+    return false;
+  }
+}
+
+async function syncPubScannerAlarms() {
+  if (await isPubScannerEnabled()) {
+    const [scan, sticky] = await Promise.all([
+      chrome.alarms.get('publicationScan'),
+      chrome.alarms.get('stickyErrorRecheck'),
+    ]);
+    if (!scan) chrome.alarms.create('publicationScan', { delayInMinutes: 1, periodInMinutes: 30 });
+    if (!sticky) chrome.alarms.create('stickyErrorRecheck', { delayInMinutes: 5, periodInMinutes: 20 });
+  } else {
+    await Promise.all([
+      chrome.alarms.clear('publicationScan'),
+      chrome.alarms.clear('stickyErrorRecheck'),
+    ]);
+  }
+}
+
+syncPubScannerAlarms();
+
+// Toggling in the popup takes effect immediately, no service-worker restart needed
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === 'local' && 'enablePubScanner' in changes) {
+    syncPubScannerAlarms();
+  }
 });
 chrome.alarms.get('dashboardSearchSnapshot').then(existing => {
   if (!existing) chrome.alarms.create('dashboardSearchSnapshot', { delayInMinutes: 10, periodInMinutes: 60 });
 });
-
 // Run an initial scan on extension install or update so data is fresh immediately
-chrome.runtime.onInstalled.addListener(() => {
-  runPublicationScanAndNotify();
+// (only when the user has enabled the publication scanner)
+chrome.runtime.onInstalled.addListener(async () => {
+  // HYPERRANK experiment removed 2026-09-07: drop its persisted alarm and local data
+  chrome.alarms.clear('hyperrankOutcomeCollection');
+  chrome.storage.local.remove(['hyperrankedItems', 'hyperrankOutcomes', 'rescueObserved', 'rescueControlOutcomes', 'hyperrankSyncUrl', 'hyperrankSyncToken', 'hyperrankMachineLabel']);
+  await syncPubScannerAlarms();
+  if (await isPubScannerEnabled()) runPublicationScanAndNotify();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -58,8 +93,10 @@ function isBusinessHours() {
   return h >= 7 && h < 20; // 07:00–19:59
 }
 
-async function runPublicationScanAndNotify({ skipCooldown = false } = {}) {
+async function runPublicationScanAndNotify({ skipCooldown = false, manual = false } = {}) {
   try {
+    // Defence in depth: automatic runs respect the preference; manual "Kör nu" always runs
+    if (!manual && !(await isPubScannerEnabled())) return;
     const cooldown = isBusinessHours() ? SCAN_COOLDOWN_MS : SCAN_COOLDOWN_OFF_HOURS_MS;
     if (!skipCooldown && Date.now() - lastScanTime < cooldown) {
       return; // Recently scanned — skip
@@ -75,6 +112,7 @@ async function runPublicationScanAndNotify({ skipCooldown = false } = {}) {
 
 async function runStickyRecheckAndNotify() {
   try {
+    if (!(await isPubScannerEnabled())) return;
     const result = await recheckStickyErrors();
     if (result) {
       notifyDashboardTabs('sticky-recheck-complete');
@@ -121,6 +159,7 @@ async function captureDashboardSearchSnapshot() {
     await chrome.storage.local.set({ dashboardSearchHistory: capped });
   } catch (e) {
     // Non-critical: snapshot missed, will retry next hour
+    console.warn('[Background] Dashboard search snapshot failed:', e);
   }
 }
 
@@ -150,8 +189,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     handleFetchImageAsBase64(request, sendResponse);
     return true;
   } else if (request.type === 'run-publication-scan') {
-    // Manual "Kör nu" from dashboard UI — always runs, skips cooldown
-    runPublicationScanAndNotify({ skipCooldown: true });
+    // "Kör nu" from dashboard UI always runs (even if auto-scanner disabled) and skips
+    // cooldown. The dashboard's idle-tab auto-rescan sends `auto: true` and must respect
+    // the enablePubScanner setting like every other automatic run.
+    runPublicationScanAndNotify({ skipCooldown: true, manual: !request.auto });
     sendResponse({ success: true });
     return false;
   } else if (request.type === 'fetch-admin-html') {
@@ -160,14 +201,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   } else if (request.type === 'dashboard-fetch') {
     handleDashboardFetch(request, sendResponse);
     return true;
-  } else if (request.type === 'supabase-fetch') {
-    handleSupabaseFetch(request, sendResponse);
+  } else if (request.type === 'outlet-fetch') {
+    handleOutletFetch(request, sendResponse);
     return true;
   } else if (request.type === 'spellcheck-fetch') {
     handleSpellcheckFetch(request, sendResponse);
     return true;
-  } else if (request.type === 'supabase-upload-image') {
-    handleSupabaseUploadImage(request, sendResponse);
+  } else if (request.type === 'outlet-upload-image') {
+    handleOutletUploadImage(request, sendResponse);
     return true;
   } else if (request.type === 'ping') {
     sendResponse({ success: true, message: 'pong' });
@@ -204,7 +245,9 @@ function enqueue(fn) {
 }
 
 async function callAnthropicAPI(body, { apiKey = null, timeoutMs = 30000 } = {}) {
-  return enqueue(() => _callAnthropicAPIInner(body, { apiKey, timeoutMs }));
+  const sanitized = sanitizeForClaude5(body);
+  const data = await enqueue(() => _callAnthropicAPIInner(sanitized, { apiKey, timeoutMs }));
+  return stripThinkingBlocks(data);
 }
 
 async function _callAnthropicAPIInner(body, { apiKey = null, timeoutMs = 30000 } = {}) {
@@ -261,6 +304,46 @@ async function _callAnthropicAPIInner(body, { apiKey = null, timeoutMs = 30000 }
 
 // Export for publication-scanner-bg.js (same service worker)
 globalThis.__callAnthropicAPI = callAnthropicAPI;
+
+// Claude 5-family models reject `temperature`/`top_p`/`top_k` (400) and run
+// adaptive thinking when `thinking` is omitted — which would eat the small
+// max_tokens budgets our short JSON calls use. Sanitize once here at the single
+// API gateway so every module keeps its tuned request shape without per-site
+// conditionals. How "no thinking" is expressed differs per model:
+//   - Opus 5.5 / Fable: thinking is always on (`disabled` → 400). Lowest cost is
+//     adaptive thinking at effort `low`; callers may pass their own output_config.
+//   - Sonnet 5.5: `disabled` → 400; `{type:'between_tools'}` is the thinking-off
+//     setting (effort ≤ high, no other fields).
+//   - Haiku 5.5 (and Opus 5 / Sonnet 5): `{type:'disabled'}` is accepted.
+const ALWAYS_THINKING_MODEL = /^claude-(opus-5-5|fable|mythos)/;
+const BETWEEN_TOOLS_MODEL = /^claude-sonnet-5-5/;
+
+function sanitizeForClaude5(body) {
+  if (!body || !/^claude-(opus|sonnet|fable|mythos|haiku)-5/.test(body.model || '')) return body;
+  const sanitized = { ...body };
+  delete sanitized.temperature;
+  delete sanitized.top_p;
+  delete sanitized.top_k;
+  const model = sanitized.model;
+  if (ALWAYS_THINKING_MODEL.test(model)) {
+    if (sanitized.thinking?.type === 'disabled' || sanitized.thinking?.type === 'enabled') delete sanitized.thinking;
+    if (!sanitized.output_config) sanitized.output_config = { effort: 'low' };
+  } else if (BETWEEN_TOOLS_MODEL.test(model)) {
+    if (!sanitized.thinking || sanitized.thinking.type === 'disabled') sanitized.thinking = { type: 'between_tools' };
+  } else if (!sanitized.thinking) {
+    sanitized.thinking = { type: 'disabled' };
+  }
+  return sanitized;
+}
+
+// Always-thinking models return `thinking` blocks before the text block. Our
+// modules read `content[0].text` and never replay thinking blocks, so drop them
+// here to keep the response shape the modules expect.
+function stripThinkingBlocks(data) {
+  if (!Array.isArray(data?.content)) return data;
+  const content = data.content.filter(b => b?.type !== 'thinking' && b?.type !== 'redacted_thinking');
+  return content.length === data.content.length ? data : { ...data, content };
+}
 
 async function handleAnthropicRequest(request, sendResponse) {
   try {
@@ -340,7 +423,9 @@ async function handleAdminHtmlFetch(request, sendResponse) {
     const response = await fetch(url, { credentials: 'include' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const html = await response.text();
-    sendResponse({ success: true, html });
+    // finalUrl: where the request landed after redirects — lets callers resolve
+    // canonical admin routes (e.g. /admin/sas/items/<id> → seller/contract path)
+    sendResponse({ success: true, html, finalUrl: response.url });
   } catch (error) {
     sendResponse({ success: false, error: error.message });
   }
@@ -382,58 +467,68 @@ async function handleDashboardFetch(request, sendResponse) {
   }
 }
 
-// ─── Supabase REST API core ───────────────────────────────────────────
-// Reusable Supabase fetch — used by message handler AND directly by
-// publication-scanner-bg.js (same service worker, no message passing needed).
+// ─── SaS Outlet data API core (Cloudflare Worker + D1 + R2) ───────────
+// Replaces the previous Supabase PostgREST/Storage calls. All outlet writes
+// go through the sas-outlet-api Worker (workers/outlet-api), authenticated
+// with a bearer token that never reaches content scripts.
+//
+// `path` is a Worker route like '/items', '/sellers' or '/items/12345'.
+// 404 responses return null (existence-check miss), other errors throw.
 
-async function supabaseFetch(method, path, body = null, extraHeaders = {}) {
-  const stored = await chrome.storage.local.get(['outletSupabaseUrl', 'outletSupabaseServiceKey']);
-  if (!stored.outletSupabaseUrl || !stored.outletSupabaseServiceKey) {
-    throw new Error('Supabase ej konfigurerad');
+async function outletApiFetch(method, path, body = null) {
+  const stored = await chrome.storage.local.get(['outletApiUrl', 'outletApiToken']);
+  if (!stored.outletApiUrl || !stored.outletApiToken) {
+    throw new Error('SaS Outlet ej konfigurerad');
   }
 
-  const url = `${stored.outletSupabaseUrl.replace(/\/$/, '')}${path}`;
-  const headers = {
-    'apikey': stored.outletSupabaseServiceKey,
-    'Authorization': `Bearer ${stored.outletSupabaseServiceKey}`,
-    'Content-Type': 'application/json',
-    ...extraHeaders
+  const url = `${stored.outletApiUrl.replace(/\/$/, '')}${path}`;
+  const fetchOpts = {
+    method,
+    headers: {
+      'Authorization': `Bearer ${stored.outletApiToken}`,
+      'Content-Type': 'application/json'
+    }
   };
-
-  const fetchOpts = { method, headers };
   if (body && method !== 'GET') {
     fetchOpts.body = JSON.stringify(body);
   }
 
   const response = await fetch(url, fetchOpts);
 
+  // For GET lookups a 404 is a normal "does not exist" signal — return null.
+  // For writes (POST/PUT) a 404 means the route doesn't exist, i.e. the
+  // configured URL points at the wrong Worker — that must fail loudly.
+  if (response.status === 404 && method === 'GET') return null;
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Supabase HTTP ${response.status}: ${errorText}`);
+    throw new Error(`Outlet API HTTP ${response.status} (${url}): ${errorText.slice(0, 300)}`);
   }
 
   const text = await response.text();
   return text ? JSON.parse(text) : null;
 }
 
-// Expose for publication-scanner-bg.js (runs in same service worker)
-globalThis.__supabaseFetch = supabaseFetch;
-
 // ─── Spellcheck shared backend (Cloudflare Worker + D1) ─────────────
-// Replaces the previous Supabase-backed shared spellcheck store. Reads are
-// public, writes are open (rate-limited + validated by the Worker), so no
-// secret key is needed — only the Worker base URL. The SaS-Outlet Supabase
-// system above is a separate concern and is left untouched.
+// Replaces the previous Supabase-backed shared spellcheck store. The Worker
+// runs open (rate-limited + validated) until its SPELLCHECK_API_TOKEN secret is
+// set; after that every non-health request needs the bearer token stored as
+// `spellcheckWorkerToken` (popup). The SaS-Outlet Supabase system above is a
+// separate concern and is left untouched.
 //
 // `path` is a Worker route like '/cache?item_id=1&hash=abc' or '/ignored'.
 async function spellcheckFetch(method, path, body = null) {
-  const { spellcheckWorkerUrl } = await chrome.storage.local.get('spellcheckWorkerUrl');
+  const { spellcheckWorkerUrl, spellcheckWorkerToken } =
+    await chrome.storage.local.get(['spellcheckWorkerUrl', 'spellcheckWorkerToken']);
   if (!spellcheckWorkerUrl) {
     throw new Error('Spellcheck-backend ej konfigurerad');
   }
 
   const url = `${spellcheckWorkerUrl.replace(/\/$/, '')}${path}`;
   const fetchOpts = { method, headers: { 'Content-Type': 'application/json' } };
+  // Optional bearer token — required once the Worker's SPELLCHECK_API_TOKEN secret is set.
+  if (spellcheckWorkerToken) {
+    fetchOpts.headers.Authorization = `Bearer ${spellcheckWorkerToken}`;
+  }
   if (body && method !== 'GET') {
     fetchOpts.body = JSON.stringify(body);
   }
@@ -467,79 +562,43 @@ async function handleSpellcheckFetch(request, sendResponse) {
   }
 }
 
-// ─── Supabase message handler (content scripts → background) ─────────
-// Routes Supabase requests through background.js so the service role key
+// ─── Outlet message handler (content scripts → background) ───────────
+// Routes outlet API requests through background.js so the bearer token
 // never reaches content scripts. Same security pattern as Anthropic API key.
 
-async function handleSupabaseFetch(request, sendResponse) {
+async function handleOutletFetch(request, sendResponse) {
   try {
-    const { method, path, body, extraHeaders } = request;
+    const { method, path, body } = request;
     if (!method || !path) {
       sendResponse({ success: false, error: 'method and path required' });
       return;
     }
 
-    const data = await supabaseFetch(method, path, body, extraHeaders);
+    const data = await outletApiFetch(method, path, body);
     sendResponse({ success: true, data });
   } catch (error) {
     sendResponse({ success: false, error: error.message });
   }
 }
 
-// ─── Supabase Image Upload handler (SaS Outlet) ─────────────────────
-// Fetches image from Auctionet CDN and uploads to Supabase Storage.
-// This avoids hotlinking and ensures images persist after Auctionet cleanup.
+// ─── Outlet image upload handler (SaS Outlet) ────────────────────────
+// The Worker fetches the image from the Auctionet CDN itself and stores it
+// in R2 — the extension only sends the source URL, no image bytes.
 
-async function handleSupabaseUploadImage(request, sendResponse) {
+async function handleOutletUploadImage(request, sendResponse) {
   try {
-    const { sourceUrl, storagePath, bucket } = request;
-    if (!sourceUrl || !storagePath || !bucket) {
-      sendResponse({ success: false, error: 'sourceUrl, storagePath, and bucket required' });
+    const { sourceUrl, itemId, imageType } = request;
+    if (!sourceUrl || !itemId || !imageType) {
+      sendResponse({ success: false, error: 'sourceUrl, itemId, and imageType required' });
       return;
     }
 
-    // Validate source domain
-    if (!sourceUrl.includes('images.auctionet.com') && !sourceUrl.includes('auctionet.com')) {
-      sendResponse({ success: false, error: 'Only Auctionet image URLs allowed' });
-      return;
+    const data = await outletApiFetch('PUT', `/images/${itemId}/${imageType}`, { sourceUrl });
+    if (data?.publicUrl) {
+      sendResponse({ success: true, publicUrl: data.publicUrl });
+    } else {
+      sendResponse({ success: false, error: 'Image upload failed' });
     }
-
-    const stored = await chrome.storage.local.get(['outletSupabaseUrl', 'outletSupabaseServiceKey']);
-    if (!stored.outletSupabaseUrl || !stored.outletSupabaseServiceKey) {
-      sendResponse({ success: false, error: 'SaS Outlet ej konfigurerad.' });
-      return;
-    }
-
-    // 1. Fetch image from Auctionet CDN
-    const imageResponse = await fetch(sourceUrl);
-    if (!imageResponse.ok) {
-      sendResponse({ success: false, error: `Failed to fetch image: HTTP ${imageResponse.status}` });
-      return;
-    }
-    const imageBlob = await imageResponse.blob();
-
-    // 2. Upload to Supabase Storage (upsert mode)
-    const uploadUrl = `${stored.outletSupabaseUrl.replace(/\/$/, '')}/storage/v1/object/${bucket}/${storagePath}`;
-    const uploadResponse = await fetch(uploadUrl, {
-      method: 'PUT',
-      headers: {
-        'apikey': stored.outletSupabaseServiceKey,
-        'Authorization': `Bearer ${stored.outletSupabaseServiceKey}`,
-        'Content-Type': imageBlob.type || 'image/jpeg',
-        'x-upsert': 'true'
-      },
-      body: imageBlob
-    });
-
-    if (!uploadResponse.ok) {
-      const errorText = await uploadResponse.text();
-      sendResponse({ success: false, error: `Storage upload failed: HTTP ${uploadResponse.status}: ${errorText}` });
-      return;
-    }
-
-    // 3. Return public URL
-    const publicUrl = `${stored.outletSupabaseUrl.replace(/\/$/, '')}/storage/v1/object/public/${bucket}/${storagePath}`;
-    sendResponse({ success: true, publicUrl });
   } catch (error) {
     sendResponse({ success: false, error: error.message });
   }
