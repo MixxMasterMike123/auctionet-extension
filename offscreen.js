@@ -22,9 +22,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
 });
 
+// Auctionet's HTML carries inline on* handlers. They never run in a parsed
+// document, but Chrome still logs a CSP violation for each one — strip them first.
+function parseHTML(html) {
+  const clean = html.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  return new DOMParser().parseFromString(clean, 'text/html');
+}
+
 function parsePublishablesPage(html) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+  const doc = parseHTML(html);
   const items = [];
 
   doc.querySelectorAll('tr').forEach(tr => {
@@ -58,8 +64,7 @@ function detectPublishablePages(html) {
     const total = parseInt(match[2].replace(/\s/g, ''));
     if (total > 0 && perPage > 0) return Math.ceil(total / perPage);
   }
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+  const doc = parseHTML(html);
   let maxPage = 1;
   doc.querySelectorAll('a[href*="page="]').forEach(a => {
     const m = a.getAttribute('href').match(/page=(\d+)/);
@@ -69,8 +74,7 @@ function detectPublishablePages(html) {
 }
 
 function parseShowPageForScan(html) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+  const doc = parseHTML(html);
 
   let imageCount = 0;
   doc.querySelectorAll('img').forEach(img => {
@@ -104,8 +108,7 @@ function parseShowPageForScan(html) {
 }
 
 function parseEditPageFields(html) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+  const doc = parseHTML(html);
 
   let keywords = '';
   const kwEl = doc.querySelector('#item_hidden_keywords') ||

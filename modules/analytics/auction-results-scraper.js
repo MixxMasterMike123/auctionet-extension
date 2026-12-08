@@ -12,6 +12,13 @@ const BASE_URL = 'https://auctionet.com/admin/sas/auction_results';
 
 // ─── URL Builder ──────────────────────────────────────────
 
+// Auctionet's HTML carries inline on* handlers. They never run in a parsed
+// document, but Chrome still logs a CSP violation for each one — strip them first.
+function parseHTML(html) {
+  const clean = html.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  return new DOMParser().parseFromString(clean, 'text/html');
+}
+
 function buildAuctionResultsURL(fromDate, toDate) {
   const params = new URLSearchParams();
   params.set('filter[auction_type]', 'online');
@@ -49,8 +56,7 @@ function parseSwedishPercent(str) {
 // ─── HTML Parser ──────────────────────────────────────────
 
 export function parseAuctionResultsHTML(html) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(html, 'text/html');
+  const doc = parseHTML(html);
 
   const table = doc.querySelector('.auction-results-table-container table');
   if (!table) return null;
