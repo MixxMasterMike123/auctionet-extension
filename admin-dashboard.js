@@ -1743,9 +1743,10 @@
     container.innerHTML = `
       <div class="ext-warehouse__error">
         Kunde inte hämta data: ${escapeHTML(message)}
-        <button class="ext-warehouse__retry" onclick="this.closest('.ext-warehouse').remove()">Försök igen</button>
+        <button class="ext-warehouse__retry">Försök igen</button>
       </div>
     `;
+    container.querySelector('.ext-warehouse__retry').addEventListener('click', () => container.remove());
   }
 
   function renderWarehouseCosts(data, fromCache) {

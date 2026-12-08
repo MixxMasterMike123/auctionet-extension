@@ -371,7 +371,7 @@ export class DashboardManagerV2 {
         const linkNumbers = topSales.map((sale, index) => {
           const price = sale.finalPrice || sale.price || 0;
           const title = `${price.toLocaleString()} SEK - ${sale.title ? sale.title.substring(0, 60) : 'Auction item'}...`;
-          return `<a href="${escapeHTML(safeAuctionetUrl(sale.url))}" target="_blank" title="${escapeHTML(title)}" style="
+          return `<a class="market-top-sale-link" href="${escapeHTML(safeAuctionetUrl(sale.url))}" target="_blank" title="${escapeHTML(title)}" style="
             color: var(--aet-blue);
             text-decoration: none;
             font-weight: bold;
@@ -381,8 +381,7 @@ export class DashboardManagerV2 {
             border: 1px solid var(--aet-blue);
             border-radius: 2px;
             transition: all 0.2s ease;
-          " onmouseover="this.style.backgroundColor='var(--aet-blue)'; this.style.color='white';"
-             onmouseout="this.style.backgroundColor='transparent'; this.style.color='var(--aet-blue)';">${index + 1}</a>`;
+          ">${index + 1}</a>`;
         }).join('');
 
         exceptionalLinksHTML = `<div style="margin-top: 6px; font-size: 0.75em;">

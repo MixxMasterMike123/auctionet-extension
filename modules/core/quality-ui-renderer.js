@@ -225,7 +225,7 @@ Anpassa förslagen till kategorin "${category}".`,
             const woodChips = ['Ek', 'Björk', 'Furu', 'Teak', 'Mahogny', 'Valnöt', 'Bok', 'Ask', 'Tall', 'Alm', 'Palisander', 'Fanér'];
             const chipStyle = 'display:inline-block;margin:3px 4px 0 0;padding:2px 8px;background:#fff;border:1px solid #f59e0b;border-radius:3px;color:#92400e;font-size:10px;font-style:normal;cursor:pointer;text-decoration:none;transition:background 0.15s;';
             extra = '<div style="margin-top:4px;">' +
-              woodChips.map(w => `<a class="wood-type-chip" data-value="${w}" style="${chipStyle}" onmouseover="this.style.background='#fef3c7'" onmouseout="this.style.background='#fff'">${w}</a>`).join('') +
+              woodChips.map(w => `<a class="wood-type-chip" data-value="${w}" style="${chipStyle}">${w}</a>`).join('') +
               '</div>';
           }
           if (w.vagueCondition) {
@@ -236,10 +236,10 @@ Anpassa förslagen till kategorin "${category}".`,
             const replaceAttr = w.inlineReplace ? ` data-replace="${escapeHTML(w.inlineReplace)}"` : '';
             const aiLabel = this._aiConditionSuggestions ? ' title="Anpassade förslag"' : ' title="Klicka for nya forslag"';
             const noteHtml = w.extraNote ? `<div style="margin-top:6px;font-size:10px;font-style:italic;color:#78716c;">💡 ${escapeHTML(w.extraNote)}</div>` : '';
-            const refreshLink = `<a class="condition-refresh-btn"${aiLabel} style="${refreshStyle}" onmouseover="this.style.color='#92400e'" onmouseout="this.style.color='#b08840'">Nya forslag</a>`;
+            const refreshLink = `<a class="condition-refresh-btn"${aiLabel} style="${refreshStyle}">Nya forslag</a>`;
             extra = '<div style="margin-top:4px;">' +
               '<div>' +
-              suggestions.map(s => `<a class="condition-suggestion-chip" data-value="${escapeHTML(s)}"${replaceAttr} style="${chipStyle}" onmouseover="this.style.background='#fef3c7'" onmouseout="this.style.background='#fff'">${escapeHTML(s)}</a>`).join('') +
+              suggestions.map(s => `<a class="condition-suggestion-chip" data-value="${escapeHTML(s)}"${replaceAttr} style="${chipStyle}">${escapeHTML(s)}</a>`).join('') +
               '</div>' +
               noteHtml +
               '</div>';

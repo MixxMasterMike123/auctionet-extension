@@ -1770,3 +1770,16 @@
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: translateY(0); }
 }
+/* Hover states for injected links/chips (inline on* handlers are blocked by CSP;
+   !important beats the elements' inline style attributes) */
+.market-top-sale-link:hover {
+  background-color: var(--aet-blue) !important;
+  color: white !important;
+}
+.wood-type-chip:hover,
+.condition-suggestion-chip:hover {
+  background: #fef3c7 !important;
+}
+.condition-refresh-btn:hover {
+  color: #92400e !important;
+}

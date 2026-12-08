@@ -672,14 +672,14 @@ Om korrekt: {"corrected":null}`;
     tooltip.innerHTML = `
       <div class="tooltip-header">
         <strong>${headerText}</strong>
-        <button class="tooltip-close" type="button" aria-label="Stäng" onclick="this.parentElement.parentElement.remove()">×</button>
+        <button class="tooltip-close" type="button" aria-label="Stäng">×</button>
       </div>
       <div class="tooltip-content">
         <div class="correction-text">
           "${escapeHTML(original)}" → föreslår "<strong>${escapeHTML(suggested)}</strong>" 
           <br><small>(${confidence}% säkerhet, ${escapeHTML(categoryText)})</small>
         </div>
-        <button class="correction-button" onclick="this.closest('.brand-correction-tooltip').dispatchEvent(new CustomEvent('correct'))">
+        <button class="correction-button">
           Uppdatera
         </button>
       </div>
@@ -703,8 +703,9 @@ Om korrekt: {"corrected":null}`;
       animation: tooltipFadeIn 0.2s ease-out;
     `;
 
-    // Add correction handler
-    tooltip.addEventListener('correct', () => {
+    // Inline onclick is blocked by CSP — wire handlers here
+    tooltip.querySelector('.tooltip-close').addEventListener('click', () => tooltip.remove());
+    tooltip.querySelector('.correction-button').addEventListener('click', () => {
       this.applyCorrection(field, original, suggested);
       this.hideTooltip();
     });
