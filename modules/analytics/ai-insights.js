@@ -114,13 +114,15 @@ export async function generateInsights(dataSummary, companyId, filters) {
   if (insightsCache.has(key)) return insightsCache.get(key);
 
   const response = await new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => reject(new Error('Timeout — försök igen')), 35000);
+    const timeoutId = setTimeout(() => reject(new Error('Timeout — försök igen')), 60000);
 
     chrome.runtime.sendMessage({
       type: 'anthropic-fetch',
       body: {
         model: 'claude-sonnet-5-5',
-        max_tokens: 1500,
+        // Up to 16 Swedish bullets in JSON; 1500 cut replies off mid-JSON.
+        // Only generated tokens are billed, so headroom costs nothing.
+        max_tokens: 4000,
         temperature: 0.2,
         system: [{
           type: 'text',
@@ -145,8 +147,21 @@ export async function generateInsights(dataSummary, companyId, filters) {
   });
 
   // Extract text from response
-  const text = response?.content?.[0]?.text || (typeof response === 'string' ? response : '');
-  const parsed = parseJSON(text);
+  const text = response?.content?.find(b => b.type === 'text')?.text || (typeof response === 'string' ? response : '');
+  if (response?.stop_reason === 'max_tokens') {
+    console.warn('[ai-insights] reply cut off at max_tokens:', text);
+    throw new Error('AI-svaret blev för långt och avbröts — försök igen');
+  }
+  if (response?.stop_reason === 'refusal') {
+    throw new Error('AI:n avböjde att analysera datan — försök igen');
+  }
+  let parsed;
+  try {
+    parsed = parseJSON(text);
+  } catch (err) {
+    console.warn('[ai-insights] unparseable reply (stop_reason=%s):', response?.stop_reason, text);
+    throw err;
+  }
   insightsCache.set(key, parsed);
   return parsed;
 }
