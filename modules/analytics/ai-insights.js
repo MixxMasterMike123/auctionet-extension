@@ -114,16 +114,19 @@ export async function generateInsights(dataSummary, companyId, filters) {
   if (insightsCache.has(key)) return insightsCache.get(key);
 
   const response = await new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => reject(new Error('Timeout — försök igen')), 60000);
+    const timeoutId = setTimeout(() => reject(new Error('Timeout — försök igen')), 185000);
 
     chrome.runtime.sendMessage({
       type: 'anthropic-fetch',
+      timeoutMs: 180000, // Opus at high effort thinks before answering
       body: {
-        model: 'claude-sonnet-5-5',
-        // Up to 16 Swedish bullets in JSON; 1500 cut replies off mid-JSON.
-        // Only generated tokens are billed, so headroom costs nothing.
-        max_tokens: 4000,
-        temperature: 0.2,
+        // Run rarely (< once a month), so use the strongest model at high effort.
+        // Opus 5.5 always thinks; thinking tokens count toward max_tokens, so leave
+        // room beyond the ~2k-token JSON answer. Only generated tokens are billed.
+        model: 'claude-opus-5-5',
+        max_tokens: 16000,
+        output_config: { effort: 'high' },
+        fallbacks: 'default', // if Opus declines, the API re-runs on a fallback model
         system: [{
           type: 'text',
           text: SYSTEM_PROMPT,

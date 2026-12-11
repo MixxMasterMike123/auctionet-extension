@@ -274,9 +274,13 @@ async function _callAnthropicAPIInner(body, { apiKey = null, timeoutMs = 30000 }
     };
 
     // Enable prompt caching when system messages use cache_control blocks
+    const betas = [];
     if (body?.system && Array.isArray(body.system) && body.system.some(b => b.cache_control)) {
-      headers['anthropic-beta'] = 'prompt-caching-2024-07-31';
+      betas.push('prompt-caching-2024-07-31');
     }
+    // Server-side refusal fallback: a declined request is re-run on a fallback model in the same call
+    if (body?.fallbacks) betas.push('server-side-fallback-2026-07-01');
+    if (betas.length) headers['anthropic-beta'] = betas.join(',');
 
     const response = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -348,7 +352,9 @@ function stripThinkingBlocks(data) {
 async function handleAnthropicRequest(request, sendResponse) {
   try {
     // Security: popup may send an unsaved key for "Test Connection" (before saving).
-    const data = await callAnthropicAPI(request.body, { apiKey: request.apiKey || null });
+    // Callers doing deep analysis (Opus + high effort) may ask for a longer timeout; cap at 3 min
+    const timeoutMs = Math.min(Math.max(Number(request.timeoutMs) || 30000, 30000), 180000);
+    const data = await callAnthropicAPI(request.body, { apiKey: request.apiKey || null, timeoutMs });
     sendResponse({ success: true, data });
   } catch (error) {
     console.error('Anthropic API error:', error.message);
