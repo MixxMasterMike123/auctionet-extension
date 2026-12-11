@@ -32,13 +32,18 @@ const fmtSEK = n => {
  * Auctionet fee structure:
  * - Buyer pays: hammer price + 25% buyer's fee
  * - Auctionet takes: 6% of total (hammer + buyer's fee)
- * - Seller pays: 20% commission on hammer + 80 kr photo cost
+ * - Seller pays: 20% commission on hammer + photo fee (80 kr, 100 kr from 2026-09-01)
  * - Auction house keeps: buyer's fee + seller fees - Auctionet's cut
  */
 const BUYER_FEE_RATE = 0.25;
 const AUCTIONET_CUT_RATE = 0.06;
 const SELLER_COMMISSION_RATE = 0.20;
-const PHOTO_COST = 80; // Flat fee per item charged to seller
+// Flat photo fee per item charged to seller. Raised 80 → 100 kr on 2026-09-01;
+// priced by sale date so earlier periods and YoY comparisons keep the old fee.
+const PHOTO_COST_OLD = 80;
+const PHOTO_COST = 100;
+const PHOTO_COST_FROM = new Date(2026, 8, 1).getTime() / 1000; // unix seconds, local midnight
+const photoCostAt = unixSec => (unixSec >= PHOTO_COST_FROM ? PHOTO_COST : PHOTO_COST_OLD);
 
 // Derived: Auctionet's cut as fraction of hammer price
 const AUCTIONET_CUT_OF_HAMMER = (1 + BUYER_FEE_RATE) * AUCTIONET_CUT_RATE; // 0.075
@@ -48,13 +53,13 @@ const GROSS_RATE = (1 + BUYER_FEE_RATE) * (1 - AUCTIONET_CUT_RATE); // 1.175
 const GROSS_SUBTITLE = `Klubbat + ${Math.round(BUYER_FEE_RATE * 100)}% köparprovision − Auctionets ${Math.round(AUCTIONET_CUT_RATE * 100)}%`;
 
 // Nettointäkt per item: buyer's fee + seller commission + photo cost - Auctionet cut
-// = hammer × (0.25 + 0.20 - 0.075) + 80 = hammer × 0.375 + 80
+// = hammer × (0.25 + 0.20 - 0.075) + photo fee = hammer × 0.375 + photo fee
 const NET_RATE = BUYER_FEE_RATE + SELLER_COMMISSION_RATE - AUCTIONET_CUT_OF_HAMMER; // 0.375
 
 function estimateNetRevenue(items) {
   let total = 0;
   for (const item of items) {
-    total += item.p * NET_RATE + PHOTO_COST;
+    total += item.p * NET_RATE + photoCostAt(item.d);
   }
   return Math.round(total);
 }
@@ -871,7 +876,7 @@ function renderKPIs(kpis, prevKpis, yoy, items, prevItems, allItemsRef, f, isOwn
       // No admin data — show estimates as fallback
       economyCards = [
         { label: 'Omsättning (uppsk.)', value: fmtSEK(grossRevenue), subtitle: GROSS_SUBTITLE, trend: grossYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * GROSS_RATE)), sparkFmt: fmtSEK },
-        { label: 'Nettointäkt (uppsk.)', value: fmtSEK(netRevenue), trend: netRevYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * NET_RATE + m.count * PHOTO_COST)), sparkFmt: fmtSEK },
+        { label: 'Nettointäkt (uppsk.)', value: fmtSEK(netRevenue), trend: netRevYoY, sparkData: monthlyForSparkline.map(m => Math.round(m.revenue * NET_RATE + m.count * photoCostAt(new Date(f.year, m.month, 1).getTime() / 1000))), sparkFmt: fmtSEK },
         { label: 'Netto/föremål', value: fmtSEK(netPerItem), trend: netPerItemYoY },
       ];
     }
