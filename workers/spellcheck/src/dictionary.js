@@ -11,7 +11,7 @@
 // history is crawled per leaf category as well (≈98 % coverage for SaS).
 // Tokenizer and "known" predicate are the extension's own module, so the
 // Worker and the extension split and judge words identically.
-import { tokenize, buildDictionary, isKnown } from '../../../modules/consensus-spellcheck.js';
+import { tokenize, buildDictionary, isKnown, COMPOUNDS } from '../../../modules/consensus-spellcheck.js';
 
 const API = 'https://auctionet.com/api/v2';
 const UA = 'Stadsauktion-Sundsvall-spellcheck/1.0';
@@ -19,7 +19,8 @@ const PER_PAGE = 200;
 const RESULT_CAP = 10000;       // API: no result beyond offset 10 000 in any query
 const PAGES_PER_RUN = 120;      // API pages per hourly crawl run
 const PAUSE_MS = 300;           // politeness between API requests
-const FLUSH_ENTRIES = 150000;   // flush aggregated counts early if the map grows this large
+const FLUSH_ENTRIES = 60000;    // commit early if the aggregated map grows this large (one D1 transaction)
+const ROWS_PER_RUN = 40;        // open crawl rows read once per run
 const LOCAL_COMPANY = 48;       // Stadsauktion Sundsvall
 const SV_MIN_HOUSES = 2, FX_MIN_HOUSES = 3, LOCAL_MIN_LOTS = 2;
 const CONTROL_KNOWN = ['slitage', 'diameter', 'komposition', 'remmare', 'passepartout', 'ädelstenar'];
@@ -32,7 +33,7 @@ const nowIso = () => new Date().toISOString();
 async function api(path) {
   const r = await fetch(`${API}${path}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, redirect: 'manual' });
   if (r.status >= 300 && r.status < 400) return null; // past the result cap → redirect
-  if (!r.ok) throw new Error(`Auctionet API ${r.status} for ${path}`);
+  if (!r.ok) throw Object.assign(new Error(`Auctionet API ${r.status} for ${path}`), { status: r.status });
   return r.json();
 }
 
@@ -87,84 +88,127 @@ export async function discover(env, log) {
 }
 
 // ─── Crawl ──────────────────────────────────────────────────────────────────
-// Aggregated counts: "word\u0001company" → { o: occurrences, l: lots }.
-async function flushCounts(env, agg) {
-  if (!agg.size) return 0;
-  const rows = [...agg].map(([k, v]) => { const [w, c] = k.split('\u0001'); return { w, c: Number(c), o: v.o, l: v.l }; });
+// Word counts, the "counted" mark on each lot (dict_items) and the crawl
+// cursors are committed TOGETHER, in one D1 batch (one transaction), at each
+// flush. A run that dies midway (limit, eviction, D1 error) therefore leaves
+// its pages neither counted nor marked, and the next run simply redoes them.
+// Counts are aggregated in memory across pages first: writing per page would
+// multiply D1 row writes (the same word recurs on every page of a house).
+function crawlState() {
+  return {
+    agg: new Map(),      // "word\u0001company" → { o: occurrences, l: lots }
+    items: new Map(),    // item_id → company_id, counted in this run, not committed yet
+    cursors: new Map(),  // "company|cat" → { company, cat, next_page, total_pages, done }
+    houses: new Set(),   // companies whose "newest lots" row finished
+  };
+}
+
+async function commit(env, st) {
+  if (!st.agg.size && !st.items.size && !st.cursors.size) return 0;
+  const stmts = [];
+  const rows = [...st.agg].map(([k, v]) => { const [w, c] = k.split('\u0001'); return { w, c: Number(c), o: v.o, l: v.l }; });
   for (let i = 0; i < rows.length; i += 2000) {
-    await env.DB.prepare(
+    stmts.push(env.DB.prepare(
       `INSERT INTO dict_counts (word, company_id, occ, lots)
        SELECT json_extract(value, '$.w'), json_extract(value, '$.c'), json_extract(value, '$.o'), json_extract(value, '$.l')
        FROM json_each(?) WHERE true
        ON CONFLICT(word, company_id) DO UPDATE SET occ = occ + excluded.occ, lots = lots + excluded.lots`
-    ).bind(JSON.stringify(rows.slice(i, i + 2000))).run();
+    ).bind(JSON.stringify(rows.slice(i, i + 2000))));
   }
-  agg.clear();
+  const ids = [...st.items];
+  for (let i = 0; i < ids.length; i += 2000) {
+    stmts.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO dict_items (item_id, company_id)
+       SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)`
+    ).bind(JSON.stringify(ids.slice(i, i + 2000))));
+  }
+  for (const c of st.cursors.values()) {
+    stmts.push(env.DB.prepare(
+      `UPDATE dict_crawl SET next_page = ?, total_pages = ?, done = ? WHERE company_id = ? AND category_id = ?`)
+      .bind(c.next_page, c.total_pages, c.done, c.company, c.cat));
+  }
+  const at = nowIso();
+  for (const company of st.houses) {
+    stmts.push(env.DB.prepare(`UPDATE dict_houses SET last_crawl = ? WHERE company_id = ?`).bind(at, company));
+  }
+  await env.DB.batch(stmts);
+  st.agg.clear(); st.items.clear(); st.cursors.clear(); st.houses.clear();
   return rows.length;
 }
 
 export async function crawl(env, log, { pages = PAGES_PER_RUN } = {}) {
-  const agg = new Map();
-  let budget = pages, lotsNew = 0, pagesDone = 0, written = 0;
+  const st = crawlState();
+  let budget = pages, lotsNew = 0, pagesDone = 0, written = 0, failures = 0;
   let leaves = null;
 
-  while (budget > 0) {
-    // "Newest lots" rows (category 0) first, then deeper per-category history.
-    const row = await env.DB.prepare(
-      `SELECT company_id, category_id, next_page, total_pages, mode FROM dict_crawl
-       WHERE done = 0 ORDER BY (category_id != 0), company_id, category_id LIMIT 1`).first();
-    if (!row) break;
-    const { company_id: company, category_id: cat, next_page: page, mode } = row;
-    const q = `/items.json?company_id=${company}&is=ended&per_page=${PER_PAGE}&page=${page}${cat ? `&category_id=${cat}` : ''}`;
-    let data;
-    try { data = await api(q); } catch (e) { log(`crawl: ${e.message}`); break; } // transient — retry next run
-    budget--; pagesDone++;
-    const items = data?.items || [];
-    const pag = data?.pagination || {};
-    const lastPage = Math.min(pag.total_pages || 0, Math.ceil(RESULT_CAP / PER_PAGE));
+  // The work list, read once per run: "newest lots" rows (category 0) first,
+  // then deeper per-category history.
+  const { results: rows } = await env.DB.prepare(
+    `SELECT company_id, category_id, next_page, total_pages, mode FROM dict_crawl
+     WHERE done = 0 ORDER BY (category_id != 0), company_id, category_id LIMIT ?`).bind(ROWS_PER_RUN).all();
 
-    // Dedupe against lots already counted.
-    const ids = items.map(it => it.id).filter(Number.isInteger);
-    const known = new Set();
-    if (ids.length) {
-      const res = await env.DB.prepare(`SELECT item_id FROM dict_items WHERE item_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all();
-      for (const r of res.results || []) known.add(r.item_id);
-    }
-    const fresh = items.filter(it => Number.isInteger(it.id) && !known.has(it.id));
-    for (const it of fresh) {
-      for (const [w, n] of lotWords(it)) {
-        const k = `${w}\u0001${company}`;
-        const v = agg.get(k);
-        if (v) { v.o += n; v.l += 1; } else agg.set(k, { o: n, l: 1 });
+  for (const row of rows || []) {
+    if (budget <= 0) break;
+    const { company_id: company, category_id: cat, mode } = row;
+    const key = `${company}|${cat}`;
+    for (let page = row.next_page; budget > 0; page++) {
+      const q = `/items.json?company_id=${company}&is=ended&per_page=${PER_PAGE}&page=${page}${cat ? `&category_id=${cat}` : ''}`;
+      let data;
+      try { data = await api(q); } catch (e) {
+        failures++;
+        log(`crawl: ${e.message}`);
+        // A permanent refusal (4xx other than 429) would otherwise block this
+        // row on every run: close it until discover re-opens it. Anything else
+        // is retried next run. Either way the run goes on with the next row.
+        if (e.status >= 400 && e.status < 500 && e.status !== 429) {
+          st.cursors.set(key, { company, cat, next_page: page, total_pages: row.total_pages ?? null, done: 1 });
+          log(`crawl: closed ${key} after HTTP ${e.status}`);
+        }
+        break;
       }
-    }
-    if (fresh.length) {
-      await env.DB.prepare(`INSERT OR IGNORE INTO dict_items (item_id, company_id) SELECT value, ? FROM json_each(?)`)
-        .bind(company, JSON.stringify(fresh.map(it => it.id))).run();
-    }
-    lotsNew += fresh.length;
+      budget--; pagesDone++;
+      const items = data?.items || [];
+      const pag = data?.pagination || {};
+      const lastPage = Math.min(pag.total_pages || 0, Math.ceil(RESULT_CAP / PER_PAGE));
 
-    // A house with more than the cap gets per-leaf-category rows for deeper history.
-    if (cat === 0 && page === 1 && mode === 'backfill' && (pag.total_entries || 0) > RESULT_CAP) {
-      leaves = leaves || await leafCategories();
-      const st = leaves.map(c => env.DB.prepare(
-        `INSERT OR IGNORE INTO dict_crawl (company_id, category_id, next_page, done, mode) VALUES (?, ?, 1, 0, 'backfill')`).bind(company, c));
-      for (let i = 0; i < st.length; i += 50) await env.DB.batch(st.slice(i, i + 50));
-    }
+      // Dedupe against lots already committed, and lots counted earlier in this run.
+      const ids = items.map(it => it.id).filter(Number.isInteger);
+      const known = new Set(ids.filter(id => st.items.has(id)));
+      if (ids.length) {
+        const res = await env.DB.prepare(`SELECT item_id FROM dict_items WHERE item_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all();
+        for (const r of res.results || []) known.add(r.item_id);
+      }
+      const fresh = items.filter(it => Number.isInteger(it.id) && !known.has(it.id));
+      for (const it of fresh) {
+        st.items.set(it.id, company);
+        for (const [w, n] of lotWords(it)) {
+          const k = `${w}\u0001${company}`;
+          const v = st.agg.get(k);
+          if (v) { v.o += n; v.l += 1; } else st.agg.set(k, { o: n, l: 1 });
+        }
+      }
+      lotsNew += fresh.length;
 
-    const finished = !items.length || page >= lastPage || (mode === 'refresh' && items.length && !fresh.length);
-    await env.DB.prepare(
-      `UPDATE dict_crawl SET next_page = ?, total_pages = ?, done = ? WHERE company_id = ? AND category_id = ?`)
-      .bind(page + 1, pag.total_pages ?? null, finished ? 1 : 0, company, cat).run();
-    if (finished && cat === 0) {
-      await env.DB.prepare(`UPDATE dict_houses SET last_crawl = ? WHERE company_id = ?`).bind(nowIso(), company).run();
+      // A house with more than the cap gets per-leaf-category rows for deeper
+      // history (idempotent; picked up from the next run).
+      if (cat === 0 && page === 1 && mode === 'backfill' && (pag.total_entries || 0) > RESULT_CAP) {
+        leaves = leaves || await leafCategories();
+        const ins = leaves.map(c => env.DB.prepare(
+          `INSERT OR IGNORE INTO dict_crawl (company_id, category_id, next_page, done, mode) VALUES (?, ?, 1, 0, 'backfill')`).bind(company, c));
+        for (let i = 0; i < ins.length; i += 50) await env.DB.batch(ins.slice(i, i + 50));
+      }
+
+      const finished = !items.length || page >= lastPage || (mode === 'refresh' && items.length && !fresh.length);
+      st.cursors.set(key, { company, cat, next_page: page + 1, total_pages: pag.total_pages ?? null, done: finished ? 1 : 0 });
+      if (finished && cat === 0) st.houses.add(company);
+      if (st.agg.size > FLUSH_ENTRIES) written += await commit(env, st);
+      await sleep(PAUSE_MS);
+      if (finished) break;
     }
-    if (agg.size > FLUSH_ENTRIES) written += await flushCounts(env, agg);
-    await sleep(PAUSE_MS);
   }
-  written += await flushCounts(env, agg);
-  log(`crawl: ${pagesDone} pages, ${lotsNew} new lots, ${written} count rows`);
-  return { pages: pagesDone, lots: lotsNew, rows: written };
+  written += await commit(env, st);
+  log(`crawl: ${pagesDone} pages, ${lotsNew} new lots, ${written} count rows${failures ? `, ${failures} failed requests` : ''}`);
+  return { pages: pagesDone, lots: lotsNew, rows: written, failures };
 }
 
 // ─── Compile ────────────────────────────────────────────────────────────────
@@ -228,13 +272,16 @@ export async function compile(env, log, { force = false } = {}) {
     items: { total: lots }, houses: { sv: sv.length, total: lang.size },
     format: 'word: [occurrences, distinct houses]',
     sv: svWords, fx: fxWords, sas_local: sasLocal,
+    compounds: COMPOUNDS, // curated särskrivning pairs ("vit guld" → vitguld), versioned
   };
   const stats = { words_sv: Object.keys(svWords).length, words_fx: Object.keys(fxWords).length, words_local: Object.keys(sasLocal).length, houses_sv: sv.length, houses_fx: fx.length, lots };
 
   // Sanity: no big drop, and the control words come out right under the
   // extension's own "known" predicate.
   const problems = [];
-  if (prev?.words_sv && stats.words_sv < 0.9 * prev.words_sv) problems.push(`sv words ${stats.words_sv} < 90% of v${prev.version} (${prev.words_sv})`);
+  for (const k of ['words_sv', 'words_fx', 'words_local', 'lots']) {
+    if (prev?.[k] && stats[k] < 0.9 * prev[k]) problems.push(`${k} ${stats[k]} < 90% of v${prev.version} (${prev[k]})`);
+  }
   const d = buildDictionary(dict);
   for (const w of CONTROL_KNOWN) if (!isKnown(d, w)) problems.push(`control word not known: ${w}`);
   for (const w of CONTROL_UNKNOWN) if (isKnown(d, w)) problems.push(`typo became known: ${w}`);
@@ -262,10 +309,11 @@ export async function serveDictionary(env, path, headers) {
   const latest = await latestPointer(env);
   if (!latest) return new Response(JSON.stringify({ error: 'no dictionary published' }), { status: 404, headers: { 'Content-Type': 'application/json', ...headers } });
   if (path === '/dictionary/version') {
+    // Public route: only cheap, indexed reads here (no COUNT(*) over every lot;
+    // `lots` of the published version is already in the pointer).
     const failed = await env.DB.prepare(
-      `SELECT built_at, note FROM dict_versions WHERE published = 0 ORDER BY built_at DESC LIMIT 1`).first();
-    const crawl = await env.DB.prepare(
-      `SELECT (SELECT COUNT(*) FROM dict_items) AS lots, (SELECT COUNT(*) FROM dict_crawl WHERE done = 0) AS rows_open`).first();
+      `SELECT built_at, note FROM dict_versions WHERE published = 0 AND built_at > ? ORDER BY built_at DESC LIMIT 1`).bind(latest.built || '').first();
+    const crawl = await env.DB.prepare(`SELECT COUNT(*) AS rows_open FROM dict_crawl WHERE done = 0`).first();
     return new Response(JSON.stringify({ ...latest, last_failed: failed || null, crawl }), {
       headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', ...headers },
     });

@@ -198,8 +198,11 @@ const PROMOTE_AT_DIFFERENT_WORD = 1;
 async function postWhitelist(db, body) {
   const raw = typeof body.word === 'string' ? body.word.trim().toLowerCase() : '';
   if (!raw || raw.length > 100) return err('word required (1-100 chars)');
-  // Only allow letter-ish tokens (incl. Swedish + common diacritics + hyphen).
-  if (!/^[\p{L}][\p{L}\-'.]*$/u.test(raw)) return err('word has invalid characters');
+  // Only allow letter-ish tokens (incl. Swedish + common diacritics + hyphen),
+  // or up to four of them with single spaces: a särskrivning phrase approved as
+  // written ("vit guld", "vit och rödguld", "vit och röd guld") is whitelisted
+  // as the phrase, never word by word.
+  if (!/^[\p{L}][\p{L}\-'.]*(?: [\p{L}][\p{L}\-'.]*){0,3}$/u.test(raw)) return err('word has invalid characters');
   const promoteAt =
     body.confidence === 'different-word' ? PROMOTE_AT_DIFFERENT_WORD : PROMOTE_AT_NEAR_EDIT;
   // added_by is free-text (employee name from the page) — bound as a parameter
@@ -250,6 +253,18 @@ async function setWhitelistStatus(db, body) {
   return json({ ok: true, word: raw, status });
 }
 
+// Bearer token check in constant time: both sides are hashed first, so the
+// comparison never short-circuits on the first differing byte (or on length).
+async function bearerMatches(request, secret) {
+  if (!secret) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(request.headers.get('authorization') || '')),
+    crypto.subtle.digest('SHA-256', enc.encode(`Bearer ${secret}`)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
 // ─── Entry point ────────────────────────────────────────────────────────────
 export default {
   async fetch(request, env) {
@@ -280,8 +295,7 @@ export default {
     }
     // Manual dictionary jobs — gated by their own secret, never open.
     if (path === '/dictionary/admin' && request.method === 'POST') {
-      const admin = env.DICT_ADMIN_TOKEN || '';
-      if (!admin || request.headers.get('authorization') !== `Bearer ${admin}`) return err('unauthorized', 401);
+      if (!(await bearerMatches(request, env.DICT_ADMIN_TOKEN))) return err('unauthorized', 401);
       let b = {};
       try { b = await request.json(); } catch { /* empty body */ }
       const lines = [];
@@ -294,21 +308,21 @@ export default {
         else return err('job must be discover | crawl | compile');
         return json({ ok: true, result, log: lines });
       } catch (e) {
-        return json({ ok: false, error: e.message, log: lines }, 500);
+        console.error(`[dictionary/admin] ${e.message}`);
+        return json({ ok: false, error: 'job failed', log: lines }, 500);
       }
     }
 
     // Raising the Publiceringskontroll rule level is a policy decision: admin token only.
     if (path === '/config' && request.method === 'POST') {
-      const admin = env.DICT_ADMIN_TOKEN || '';
-      if (!admin || request.headers.get('authorization') !== `Bearer ${admin}`) return err('unauthorized', 401);
+      if (!(await bearerMatches(request, env.DICT_ADMIN_TOKEN))) return err('unauthorized', 401);
       let b = {};
       try { b = await request.json(); } catch { /* empty body */ }
       return await postConfig(db, b, json, err);
     }
 
     // Auth: enforced only when the secret is configured (safe rollout).
-    const authed = !!token && request.headers.get('authorization') === `Bearer ${token}`;
+    const authed = await bearerMatches(request, token);
     if (token && !authed) return err('unauthorized', 401);
 
     // Rate-limit writes only.
@@ -375,14 +389,18 @@ export default {
       }
       return err('method not allowed', 405);
     } catch (e) {
-      return err(`server error: ${e.message}`, 500);
+      // Details to the log only: D1 messages name tables and columns.
+      console.error(`[spellcheck] ${request.method} ${path}: ${e.message}`);
+      return err('server error', 500);
     }
   },
 
   // Cron jobs (wrangler.toml [triggers]): hourly crawl, nightly compile, weekly discover.
   async scheduled(event, env, ctx) {
     const log = m => console.log(`[dictionary] ${m}`);
-    const job = event.cron === '40 2 * * *' ? compile : event.cron === '20 3 * * 1' ? discover : crawl;
+    // Must match wrangler.toml [triggers]; an unknown schedule is an error, not a crawl.
+    const job = { '40 2 * * *': compile, '20 3 * * 1': discover, '7 * * * *': crawl }[event.cron];
+    if (!job) { console.error(`[dictionary] unknown cron "${event.cron}": update scheduled() in src/index.js`); return; }
     ctx.waitUntil(job(env, log).catch(e => console.error(`[dictionary] ${event.cron} failed: ${e.message}`)));
   },
 };

@@ -166,28 +166,66 @@ current version, or a control word comes out wrong under the extension's own
 The API caps every query at 10 000 results; houses with more history are also
 crawled per leaf category (≈98 % coverage for Stadsauktion).
 
-## Publiceringskontroll rule level (deployed 2026-12-12)
+## Publiceringskontroll rule switches and levels (2026-12-12)
 
-The rules that stop an item from being "Klar" are switched on in levels. The level is one shared setting, and every machine reads it from `GET /config` when the card loads. There is no release and no rescan.
+Each rule that can stop an item from being "Klar" has its own switch. The switches are one shared setting: every machine reads them from `GET /config` when the card loads, with no release and no rescan. Red spelling errors and published items with errors always count.
+
+| Switch | Values | Default |
+|---|---|---|
+| `gold_weight` | `false` (off), `true` (every gold item), or a number: on from that estimate in kr | off |
+| `desc_short` | same | off |
+| `photos` | same (3 photos or fewer) | off |
+| `split_compound` | same. Särskrivning ("vit guld" → vitguld) and the missing hyphen ("vit och rödguld") | **on** |
+
+The five levels are presets: the order the house expects to raise the bar in. A level sets `gold_weight`, `desc_short` and `photos`, and never touches `split_compound`.
 
 | Level | Stops "Klar" | Move on when |
 |---|---|---|
-| 1 | Red spelling errors, published items with errors | 3–4 weeks with the list cleared daily, and spelling false alarms below 20 % |
+| 1 | Red spelling errors, published items with errors | 3–4 weeks with the list cleared daily, and spelling false alarms below 20 % (on at least 30 decisions) |
 | 2 | + gold without weight | The valuers have agreed the weight rule |
 | 3 | + short description from 10 000 kr | A written description standard is agreed |
 | 4 | + 3 photos or fewer from 10 000 kr | The photo routine and capacity are in place |
 | 5 | The thresholds drop to 3 000 kr | The earlier levels run without friction |
 
-To raise or lower it, you need the admin token in the gitignored `.admin-token` file:
+Every change needs the admin token in the gitignored `.admin-token` file:
 
 ```bash
+# Apply a level (keeps split_compound as it is)
 curl -s -X POST https://auctionet-spellcheck.micke-016.workers.dev/config \
   -H "Authorization: Bearer $(cat workers/spellcheck/.admin-token)" \
   -H 'content-type: application/json' -d '{"ruleLevel":2}'
+
+# Change single switches, e.g. photos from 10 000 kr before the description rule
+curl -s -X POST https://auctionet-spellcheck.micke-016.workers.dev/config \
+  -H "Authorization: Bearer $(cat workers/spellcheck/.admin-token)" \
+  -H 'content-type: application/json' -d '{"rules":{"photos":10000}}'
+
+# Turn särskrivning off if it misfires
+curl -s -X POST https://auctionet-spellcheck.micke-016.workers.dev/config \
+  -H "Authorization: Bearer $(cat workers/spellcheck/.admin-token)" \
+  -H 'content-type: application/json' -d '{"rules":{"split_compound":false}}'
 ```
 
-Rules that are not active yet still show as a quiet "ⓘ N tips" on the row. They are also measured: each queue item is reported once to `POST /pub/seen` with the rules it would trigger at the full standard, plus group tags (`seg_all`, `seg_gold`, `seg_3k`, `seg_10k`).
+`GET /config` returns `{ rules, preset, ruleLevel, updated_at }`. `preset` is the level the switches match, or `null` for a mix; the panel then says "Egna regler". `ruleLevel` is for extensions from before the switches: the highest level the switches cover, so an old machine never enforces more than is switched on.
+
+Switches that are off still show as a quiet "ⓘ N tips" on the row. They are also measured: each queue item is reported once to `POST /pub/seen` with the rules it would trigger at the full standard, plus group tags (`seg_all`, `seg_gold`, `seg_3k`, `seg_10k`).
 
 `GET /pub/rules?days=30` returns the counts. Trusted reviewers see them under "Regelnivå och statistik", for example "Guld utan vikt: 14 av 61 guldföremål (23 %)". Those are the numbers to bring to the valuers before raising the level.
 
-The tables are `pub_config` and `pub_rule_seen`, defined in `schema-pub.sql`.
+### Särskrivning
+
+- The curated pairs are `COMPOUNDS` in `modules/consensus-spellcheck.js`. The nightly compile copies them into the dictionary JSON as `compounds` (versioned). A served list with a higher version wins over the bundled one.
+- A generic rule runs in log-only mode: any two neighbouring words whose joined form is in at least 20 Swedish houses ("total vikt" → totalvikt). It never shows on an item. Each hit is stored once per item in `pub_pair_seen` (sent with `POST /pub/seen`), and the most common pairs are listed under the statistics table.
+- Review the generic log after 2–3 weeks. Move real errors into `COMPOUNDS` (bump its `version`), and stop-list patterns that misfire.
+- Approving a pair ("Ordet är rätt") whitelists the pair as written ("vit guld"), never its single words. `POST /whitelist` accepts up to four words separated by single spaces ("vit och röd guld").
+- Events use `rule_id` `split_compound` and `compound_hyphen`, so the weekly table shows their false-alarm share in its own column.
+
+The tables are `pub_config`, `pub_rule_seen` and `pub_pair_seen`, defined in `schema-pub.sql`.
+
+**Deploy order:** apply `schema-pub.sql` first, then deploy the Worker. The file is safe to re-run. A Worker deployed before the table exists still stores tag counts, but drops the generic pairs until the table is there.
+
+```bash
+cd workers/spellcheck
+env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler d1 execute auctionet-spellcheck --remote --file=schema-pub.sql
+env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler deploy
+```

@@ -34,8 +34,10 @@ CREATE TABLE IF NOT EXISTS pub_suppressions (
   PRIMARY KEY (item_id, kind)
 );
 
--- Shared settings. ruleLevel (1–5) decides which rules block "Klar" on every
--- machine; set with POST /config (DICT_ADMIN_TOKEN). No row = level 1.
+-- Shared settings. key 'rules' = JSON rule switches (see GET /config in
+-- src/pub.js) deciding what blocks "Klar" on every machine; set with POST /config
+-- (DICT_ADMIN_TOKEN). The older key 'ruleLevel' (1–5) is read only when no
+-- 'rules' row exists. No row = level 1.
 CREATE TABLE IF NOT EXISTS pub_config (
   key        TEXT PRIMARY KEY,
   value      TEXT NOT NULL,
@@ -52,3 +54,17 @@ CREATE TABLE IF NOT EXISTS pub_rule_seen (
   PRIMARY KEY (item_id, tag)
 );
 CREATE INDEX IF NOT EXISTS idx_pub_rule_seen_at ON pub_rule_seen (at, tag);
+
+-- Log-only särskrivning (generic rule): adjacent words whose joined form is a
+-- common Swedish word ("vit guld" → vitguld), per item. Never shown on items;
+-- reviewed after a few weeks to grow the curated list (COMPOUNDS in
+-- modules/consensus-spellcheck.js) or a stop list.
+CREATE TABLE IF NOT EXISTS pub_pair_seen (
+  item_id   INTEGER NOT NULL,
+  pair      TEXT NOT NULL,
+  candidate TEXT NOT NULL,
+  week      TEXT NOT NULL,
+  at        TEXT NOT NULL,
+  PRIMARY KEY (item_id, pair)
+);
+CREATE INDEX IF NOT EXISTS idx_pub_pair_seen_at ON pub_pair_seen (at);
