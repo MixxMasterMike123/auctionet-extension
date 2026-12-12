@@ -41,6 +41,7 @@ const K = {
   confirmed: 'pubScanConfirmedWords',            // { word: true } — confirmed here, hidden on this machine
   rules: 'pubScanRules',                         // last shared rule switches seen (GET /config), for a fast start
   live: 'pubScanLiveResults',                    // { data, fetchedAt }: last good GET /published-scan/results
+  adminPaths: 'pubScanAdminPaths',               // { itemId: "/admin/sas/sellers/…/items/<id>-…" } for live lots
 };
 const SESSION_PENDING = 'extPubscanPendingRecheck'; // [{ itemId, at }] — survives same-tab navigation
 const SESSION_LIVE_FIXED = 'extPubscanLiveFixed';   // { itemId: fixedAt ms } — fixed here, public API not caught up yet
@@ -134,9 +135,9 @@ function photoChecklist(title, category) {
 // Edit-page link that tells the edit page what to highlight (pubfix-assist.js).
 // kind: 'check' (grey word), 'split' (särskrivning), 'hyphen' (missing hyphen) or none.
 // live=1: the lot is already published (the edit page adds a note about bidders).
-function fixUrl(item, word, suggestion, field, kind = '') {
-  if (!item.editUrl) return '#';
-  const u = new URL(item.editUrl, location.origin);
+function fixUrl(item, word, suggestion, field, kind = '', base = item.editUrl) {
+  if (!base) return '#';
+  const u = new URL(base, location.origin);
   u.searchParams.set('pubfix', item.itemId);
   if (word) u.searchParams.set('hl', word);
   if (suggestion) u.searchParams.set('to', suggestion);
@@ -145,6 +146,37 @@ function fixUrl(item, word, suggestion, field, kind = '') {
   if (item.published) u.searchParams.set('live', '1');
   if (u.pathname.startsWith('//')) return '#'; // would leave the site as a protocol-relative link
   return u.pathname + u.search;
+}
+
+// Admin item pages are nested (/admin/sas/sellers/<sid>/contracts/<cid>/items/
+// <id>-<slug>), the public API gives neither seller nor contract, and there is
+// no /admin/…/items/<id> shortcut. Staff find a lot by searching its number in
+// the admin search; so does the card, and keeps the item link the results show
+// (the same lookup Räddningslistan used, July–October 2026).
+function adminSearchUrls(itemId, doc = document) {
+  const urls = [];
+  const form = doc.querySelector('form[action*="search"], .site-header form[action]');
+  const action = form?.getAttribute('action') || '';
+  if (action.startsWith('/') && !/^\/[/\\]/.test(action)) {
+    const input = form.querySelector('input[type="search"], input[type="text"]');
+    urls.push(`${action.replace(/[?#].*$/, '')}?${encodeURIComponent(input?.name || 'q')}=${itemId}`);
+  }
+  urls.push(`/admin/sas/search?q=${itemId}`, `/admin/sas/items?q=${itemId}`, `/admin/sas/items?search=${itemId}`);
+  return [...new Set(urls)];
+}
+
+// The item's own admin path in a page of HTML (an admin search result), or
+// null. "/items/123" never matches item 1234.
+function adminPathFromHtml(html, itemId) {
+  const id = Number(itemId);
+  if (!(id > 0)) return null;
+  const re = new RegExp(`^(/admin/[^?#"'\\s]*?/items/${id}(?:-[^/?#"'\\s]*)?)(?:/edit)?/?(?:[?#]|$)`);
+  for (const m of String(html || '').matchAll(/href\s*=\s*["']([^"']+)["']/gi)) {
+    const href = m[1].replace(/&amp;/g, '&').replace(/^https:\/\/auctionet\.com(?=\/)/, '');
+    const hit = re.exec(href);
+    if (hit) return hit[1];
+  }
+  return null;
 }
 
 // What a red spelling issue is called on the card and in the edit-page bar.
@@ -197,6 +229,8 @@ export function createPubscanCard(container, deps) {
     live: { data: null, fetchedAt: 0, failed: false },
     liveBusy: false, liveMsg: null,
     liveFixed: readLiveFixed(),
+    // Admin item paths of live lots the queue never showed (adminPath()).
+    adminPaths: {}, adminMiss: new Set(), resolvingPaths: false,
   };
   const pop = createPopover();
 
@@ -212,7 +246,8 @@ export function createPubscanCard(container, deps) {
 
   // ── Data ──
   async function loadSideData() {
-    const st = await deps.storage.get([K.ignored, K.sticky, K.localWhitelist, K.trusted, K.skips, K.confirmed, K.rules, K.live]);
+    const st = await deps.storage.get([K.ignored, K.sticky, K.localWhitelist, K.trusted, K.skips, K.confirmed, K.rules, K.live, K.adminPaths]);
+    S.adminPaths = { ...(st[K.adminPaths] || {}), ...S.adminPaths };
     S.rules = normalizeRules(st[K.rules]);
     S.ignored = { ...(st[K.ignored] || {}) };
     S.sticky = st[K.sticky] || {};
@@ -306,6 +341,75 @@ export function createPubscanCard(container, deps) {
       : 'Kontrollen kunde inte göras just nu. Försök igen om en stund.';
     S.focusAfter = '[data-action="live-run"]';
     draw();
+    resolveAdminPaths();
+  }
+
+  // itemId → admin item path (no /edit), from memory or the admin search.
+  // null: the search did not find it (not asked again this page view).
+  async function adminPath(id) {
+    if (S.adminPaths[id]) return S.adminPaths[id];
+    if (S.adminMiss.has(id)) return null;
+    for (const url of adminSearchUrls(id)) {
+      const resp = await deps.send({ type: 'fetch-admin-html', url: `https://auctionet.com${url}` });
+      const path = resp?.success ? adminPathFromHtml(resp.html, id) : null;
+      if (path) { S.adminPaths[id] = path; return path; }
+    }
+    S.adminMiss.add(id);
+    return null;
+  }
+
+  // Live lots the Worker found that this machine never saw in the queue have
+  // no admin link: look each one up once, so the row links are real ones.
+  // Paths are kept while the lot is live.
+  async function resolveAdminPaths() {
+    if (S.resolvingPaths || !liveData()) return;
+    S.resolvingPaths = true;
+    try {
+      const now = Date.now();
+      const rows = liveData().rows || [];
+      const todo = rows.filter(w => !(Date.parse(w.ends_at) <= now)).map(w => Number(w.item_id))
+        .filter(id => id > 0 && !S.adminPaths[id] && !S.adminMiss.has(id) && !S.sticky[id]?.editUrl && !S.ignored[id]);
+      let found = 0;
+      for (const id of todo.slice(0, 60)) {
+        if (await adminPath(id)) found++;
+        await sleep(200);
+      }
+      const live = new Set(rows.map(w => String(w.item_id)));
+      const keep = Object.fromEntries(Object.entries(S.adminPaths).filter(([id]) => live.has(id)));
+      await deps.storage.set({ [K.adminPaths]: keep });
+      if (found) draw();
+    } finally {
+      S.resolvingPaths = false;
+    }
+  }
+
+  // A link drawn before its lot's admin path was known: look it up now.
+  // Not found: the admin search for the lot number, one click from the item.
+  async function openAdmin(e, el) {
+    e.preventDefault();
+    const newTab = e.button === 1 || e.metaKey || e.ctrlKey || e.shiftKey;
+    if (!newTab && Date.now() < S.navigatingUntil) return;
+    if (!newTab) S.navigatingUntil = Date.now() + 5000;
+    const id = Number(el.dataset.adminItem);
+    let post = null;
+    if (el.dataset.action === 'open') { markPendingRecheck(id); post = logFix(el, id); }
+    const [path] = await Promise.all([adminPath(id), post && Promise.race([post, sleep(400)])]);
+    const url = path ? path + (el.dataset.adminSuffix || '') : adminSearchUrls(id)[0];
+    // A new tab is still allowed a few seconds after the click.
+    if (newTab) window.open(url, '_blank', 'noopener');
+    else location.href = url;
+    if (path) draw();
+  }
+
+  // href (and, for a live lot not looked up yet, what openAdmin needs) for a
+  // link to the item: suffix '' is the item page, '/edit…' the edit page.
+  function itemLinkAttrs(item, href, suffix) {
+    if (!item.adminPending) return `href="${esc(safeHref(href))}"`;
+    return `href="#" data-admin-item="${Number(item.itemId)}" data-admin-suffix="${esc(suffix)}"`;
+  }
+  // The edit-page link, with fixUrl's arguments.
+  function fixAttrs(item, word, suggestion, field, kind = '') {
+    return itemLinkAttrs(item, fixUrl(item, word, suggestion, field, kind), fixUrl(item, word, suggestion, field, kind, '/edit'));
   }
 
   // The latest run went through and has a result: only then may "0" or the
@@ -388,9 +492,12 @@ export function createPubscanCard(container, deps) {
       // Fixed on the edit page, but Auctionet's public API had not caught up
       // when the Worker last looked: hidden until a later check sees it again.
       if (S.liveFixed[id] && !(Date.parse(w.last_seen) > S.liveFixed[id])) continue;
+      // The admin link comes from the admin search (resolveAdminPaths);
+      // until it is known, a click looks it up (openAdmin).
+      const path = S.adminPaths[id] || null;
       items.push({
         itemId: id, title: liveTitle(w), estimate: Number(w.estimate) || 0, imageCount: null,
-        editUrl: `/admin/sas/items/${id}/edit`, showUrl: `/admin/sas/items/${id}`,
+        editUrl: path && `${path}/edit`, showUrl: path, adminPending: !path,
         issues: Array.isArray(w.issues) ? w.issues : [], ...liveFields(w), pubAt: Date.parse(w.published_at) || null, published: true,
       });
     }
@@ -768,11 +875,11 @@ export function createPubscanCard(container, deps) {
       // aria-disabled, not disabled: a disabled button drops keyboard focus.
       primary = `<button type="button" class="ext-pk-btn ext-pk-btn--secondary" data-action="retry" aria-disabled="${S.recheckBusy.has(id)}">${ICON.refresh}<span>${S.recheckBusy.has(id) ? 'Kontrollerar…' : 'Försök igen'}</span></button>`;
     } else if (photo) {
-      primary = `<a class="ext-pk-btn ext-pk-btn--primary" data-action="open" href="${esc(fixUrl(item))}">Öppna föremålet${ICON.arrow}</a>`;
+      primary = `<a class="ext-pk-btn ext-pk-btn--primary" data-action="open" ${fixAttrs(item)}>Öppna föremålet${ICON.arrow}</a>`;
     } else if (state !== 'done') {
       const wordAttrs = firstRed
         ? ` data-word="${esc(firstRed.word)}" data-rule="${esc(firstRed.id)}" data-to="${esc(firstRed.suggestion || '')}"` : '';
-      primary = `<a class="ext-pk-btn ext-pk-btn--primary" data-action="open"${wordAttrs} href="${esc(fixUrl(item, firstRed?.word, firstRed?.suggestion, firstRed?.context?.field, fixKind(firstRed)))}">Öppna och rätta${ICON.arrow}</a>`;
+      primary = `<a class="ext-pk-btn ext-pk-btn--primary" data-action="open"${wordAttrs} ${fixAttrs(item, firstRed?.word, firstRed?.suggestion, firstRed?.context?.field, fixKind(firstRed))}>Öppna och rätta${ICON.arrow}</a>`;
     }
     const ignoreBtn = state !== 'done' && state !== 'ignored'
       ? `<button type="button" class="ext-pk-btn ext-pk-btn--quiet ext-pk-row__ignore" data-action="ignore-menu" data-mode="${mode}" aria-haspopup="menu" aria-expanded="false">Ignorera${ICON.chevronDown}</button>` : '';
@@ -791,7 +898,7 @@ export function createPubscanCard(container, deps) {
         <div class="ext-pk-row__inner">
           <div class="ext-pk-row__head">
             <span class="ext-pk-row__value ext-pk__num${high ? ' ext-pk-row__value--high' : ''}">${high ? ICON.gem : ''}${esc(kr(item.estimate))}</span>
-            <a class="ext-pk-row__title" href="${esc(safeHref((r.published && item.url) || item.showUrl || item.editUrl))}" title="${esc(title)}">${esc(title)}</a>
+            <a class="ext-pk-row__title" ${itemLinkAttrs(item, item.showUrl || item.editUrl, '')} title="${esc(title)}">${esc(title)}</a>
             ${state === 'done' ? `<span class="ext-pk-pill ext-pk-pill--done">${ICON.check}Klar</span>` : ''}
             ${ignoreBtn || primary ? `<div class="ext-pk-row__actions">${ignoreBtn}${primary}</div>` : ''}
           </div>
@@ -853,8 +960,8 @@ export function createPubscanCard(container, deps) {
     if (note) note.announce = false;
     const hint = issue.suggestion
       ? `<span class="ext-pk-word__hint">${grey ? `Menade du ”${esc(issue.suggestion)}”?` : `Förslag: <strong>”${esc(matchCase(shown, issue.suggestion))}”</strong>`}</span>` : '';
-    const open = !isPrimary && item.editUrl
-      ? `<a class="ext-pk-btn ext-pk-btn--${grey ? 'plain' : 'secondary'}" data-action="open" data-word="${esc(issue.word)}" data-rule="${esc(issue.id)}" data-to="${esc(issue.suggestion || '')}" href="${esc(fixUrl(item, issue.word, issue.suggestion, ctx?.field, fixKind(issue)))}">Öppna och rätta ”${esc(shown)}”</a>`
+    const open = !isPrimary && (item.editUrl || item.adminPending)
+      ? `<a class="ext-pk-btn ext-pk-btn--${grey ? 'plain' : 'secondary'}" data-action="open" data-word="${esc(issue.word)}" data-rule="${esc(issue.id)}" data-to="${esc(issue.suggestion || '')}" ${fixAttrs(item, issue.word, issue.suggestion, ctx?.field, fixKind(issue))}>Öppna och rätta ”${esc(shown)}”</a>`
       : '';
     const actions = confirming
       ? `<p class="ext-pk-word__confirm" role="alert">${pair
@@ -1128,6 +1235,9 @@ export function createPubscanCard(container, deps) {
   // A middle click opens the link in a new tab and fires no click event.
   function onAuxClick(e) {
     if (e.button !== 1) return;
+    // Not looked up yet: a new tab would open this page. Same tab instead.
+    const pending = e.target.closest('a[data-admin-item]');
+    if (pending && container.contains(pending)) { openAdmin(e, pending); return; }
     const el = e.target.closest('[data-action="open"]');
     if (!el || !container.contains(el)) return;
     const id = Number(rowOf(el)?.dataset.item);
@@ -1137,6 +1247,8 @@ export function createPubscanCard(container, deps) {
   }
 
   async function onClick(e) {
+    const pending = e.target.closest('a[data-admin-item]');
+    if (pending && container.contains(pending)) return openAdmin(e, pending);
     const el = e.target.closest('[data-action]');
     if (!el || !container.contains(el)) return;
     const action = el.dataset.action;
@@ -1465,6 +1577,7 @@ export function createPubscanCard(container, deps) {
       await loadSideData();
       draw();
       recheckPending();
+      resolveAdminPaths();
     },
     loading(text) {
       if (S.scan) { setProgress(text); return; }
@@ -1497,7 +1610,7 @@ export function createPubscanCard(container, deps) {
       recheckPending();
       // The Worker checks twice a day; a tab left open picks up the new result.
       if (!S.liveBusy && Date.now() - S.live.fetchedAt > LIVE_TTL) {
-        fetchLive().then(live => { if (live) { S.live = live; draw(); } });
+        fetchLive().then(live => { if (live) { S.live = live; draw(); resolveAdminPaths(); } });
       }
     },
     showTab(id) {
@@ -1509,4 +1622,4 @@ export function createPubscanCard(container, deps) {
 }
 
 
-export const __test = { photoChecklist, fixUrl };
+export const __test = { photoChecklist, fixUrl, adminPathFromHtml, adminSearchUrls };

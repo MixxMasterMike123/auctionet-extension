@@ -127,6 +127,13 @@
       const item = structuredClone(scan.items[msg.itemId]); item.issues = item.issues.filter(i => i.level === 'info');
       return { success: true, item, fixed: 2 };
     }
+    // The admin search for a live lot's number: 5615702 is found (its nested
+    // admin link), 5615627 is not (a click then opens the search).
+    if (msg.type === 'fetch-admin-html') {
+      await new Promise(res => setTimeout(res, 300));
+      const found = /[?&][a-z]+=5615702$/.test(msg.url);
+      return { success: true, html: found ? '<a href="/admin/sas/sellers/88/contracts/912/items/5615702-ring-18k-vit-guld/edit">Redigera</a>' : '<p>Inga träffar</p>' };
+    }
     if (msg.path === '/pub/summary?weeks=6') return { success: true, data: { current: '2026-W50', weeks: [
       { week: '2026-W50', resolved: 47, rules: { spell_stavfel: { resolved: 12, confirm: 1, skip: 1 }, split_compound: { resolved: 4, confirm: 1 }, spell_kontrollera: { resolved: 3, confirm: 4, skip: 1 }, img_min: { resolved: 21, ignore_images: 2 } } },
       { week: '2026-W49', resolved: 31, rules: { spell_stavfel: { resolved: 9, confirm: 2 }, spell_kontrollera: { resolved: 2, confirm: 5 }, img_min: { resolved: 14, ignore_images: 1 } } } ] } };
