@@ -11,8 +11,14 @@
 // createPubscanCard(container, deps) → { render(scan), loading(text),
 //   progress(text), empty(), onVisible(), showTab(id) }
 //
-// Tabs (decision 2026-12-12): Att åtgärda · Fotokö · Klara (+ Ignorerade when
-// non-empty). The card always opens on Att åtgärda; the last tab is not remembered.
+// Tabs (decision 2026-12-12): Att åtgärda · Fotokö · Klara · Publicerade med fel
+// (+ Ignorerade when non-empty). The card always opens on Att åtgärda; the last
+// tab is not remembered.
+//
+// Publicerade med fel: lots already live on Auctionet with red spelling. The
+// Worker checks every live lot twice a day (GET /published-scan/results); this
+// machine's sticky list adds what it saw being published. Rows that end within
+// 24 h or are worth ≥ 3 000 kr also top Att åtgärda's "Måste rättas".
 //
 // deps: {
 //   storage: { get(keys) → Promise<obj>, set(obj) → Promise, remove(keys) → Promise },
@@ -34,19 +40,25 @@ const K = {
   skips: 'pubScanSkips',                         // { scanId, keys: { "itemId|word": true } }
   confirmed: 'pubScanConfirmedWords',            // { word: true } — confirmed here, hidden on this machine
   rules: 'pubScanRules',                         // last shared rule switches seen (GET /config), for a fast start
+  live: 'pubScanLiveResults',                    // { data, fetchedAt }: last good GET /published-scan/results
 };
 const SESSION_PENDING = 'extPubscanPendingRecheck'; // [{ itemId, at }] — survives same-tab navigation
+const SESSION_LIVE_FIXED = 'extPubscanLiveFixed';   // { itemId: fixedAt ms } — fixed here, public API not caught up yet
 const PENDING_MAX = 20;
 const PENDING_TTL = 3 * 60 * 60 * 1000;
 const RESULT_VERSION = 8;
 const SUMMARY_TTL = 2 * 60 * 1000;
+const LIVE_TTL = 10 * 60 * 1000;    // reload the Worker's results on return after this long
+const URGENT_MS = 24 * 60 * 60 * 1000; // a published lot ending within this tops Att åtgärda
 const FOLD_MS = 260; // the row fold-away, a little longer than the CSS animation
+const LIVE_NOTE = 'En stavningsrättelse är ingen väsentlig ändring – den behöver normalt inte skickas till budgivarna.';
 
 const FIELD_SV = { title: 'titeln', description: 'beskrivningen', condition: 'konditionen' };
 const TABS = [
   { id: 'todo', label: 'Att åtgärda' },
   { id: 'photo', label: 'Fotokö', icon: 'camera' },
   { id: 'done', label: 'Klara' },
+  { id: 'published', label: 'Publicerade med fel' }, // always shown: its "Kontrollera publicerade nu" lives there
   { id: 'ignored', label: 'Ignorerade', onlyIfAny: true },
 ];
 
@@ -81,6 +93,28 @@ function clock(iso) {
   return iso ? new Date(iso).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
+// "i dag", "i går" or "11 dec" (sv-SE's own short month ends in a dot: "11 dec.").
+const MONTHS_SV = ['jan', 'feb', 'mars', 'apr', 'maj', 'juni', 'juli', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function dayText(t) {
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  if (diff === 0) return 'i dag';
+  if (diff === 1) return 'i går';
+  return `${d.getDate()} ${MONTHS_SV[d.getMonth()]}`;
+}
+const dayClock = t => `${dayText(t)} ${clock(t)}`;
+
+// Time left before a lot ends, in plain Swedish: "45 min", "3 h", "2 d 4 h".
+function endsIn(ms) {
+  const mins = Math.max(1, Math.floor((ms - Date.now()) / 60000));
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  if (h < 24) return `${h} h`;
+  return h % 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h / 24} d`;
+}
+
 // What a good photo set looks like for this kind of object (spec §3.3).
 function photoChecklist(title, category) {
   const kind = itemKind(title, category);
@@ -99,6 +133,7 @@ function photoChecklist(title, category) {
 
 // Edit-page link that tells the edit page what to highlight (pubfix-assist.js).
 // kind: 'check' (grey word), 'split' (särskrivning), 'hyphen' (missing hyphen) or none.
+// live=1: the lot is already published (the edit page adds a note about bidders).
 function fixUrl(item, word, suggestion, field, kind = '') {
   if (!item.editUrl) return '#';
   const u = new URL(item.editUrl, location.origin);
@@ -107,6 +142,7 @@ function fixUrl(item, word, suggestion, field, kind = '') {
   if (suggestion) u.searchParams.set('to', suggestion);
   if (field) u.searchParams.set('field', field);
   if (kind) u.searchParams.set('kind', kind);
+  if (item.published) u.searchParams.set('live', '1');
   if (u.pathname.startsWith('//')) return '#'; // would leave the site as a protocol-relative link
   return u.pathname + u.search;
 }
@@ -114,6 +150,35 @@ function fixUrl(item, word, suggestion, field, kind = '') {
 // What a red spelling issue is called on the card and in the edit-page bar.
 const redLabel = i => PAIR_RULES[i.id] || (i.id === 'spell_format' ? 'Mellanslag saknas' : 'Stavfel');
 const fixKind = i => !i ? '' : i.id === 'spell_kontrollera' ? 'check' : i.id === 'split_compound' ? 'split' : i.id === 'compound_hyphen' ? 'hyphen' : '';
+
+// ─── Published lots (the Worker's GET /published-scan/results) ──────────────
+const validLive = d => !!d && typeof d === 'object' && Array.isArray(d.rows);
+
+// What the Worker knows about a live lot that the sticky list does not.
+const liveFields = w => (w ? {
+  endsAt: w.ends_at || null, bidCount: Number.isInteger(w.bid_count) ? w.bid_count : null,
+  url: w.url || null, lastSeen: w.last_seen || null,
+} : {});
+
+// The public API keeps the artist apart: "JOHN CHRISTOFORO. Kompostion, …",
+// the way the admin edit title reads.
+function liveTitle(w) {
+  const title = String(w.title || '').trim();
+  const artist = String(w.artist || '').trim();
+  return artist && !title.toUpperCase().startsWith(artist.toUpperCase()) ? `${artist}. ${title}` : title;
+}
+
+// Items whose sticky recheck said "fixed" this session: { itemId: fixedAt ms }.
+function readLiveFixed() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SESSION_LIVE_FIXED) || '{}');
+    return v && typeof v === 'object' ? v : {};
+  } catch (e) { return {}; } // private mode
+}
+
+function writeLiveFixed(map) {
+  try { sessionStorage.setItem(SESSION_LIVE_FIXED, JSON.stringify(map)); } catch (e) { /* private mode */ }
+}
 
 // ─── The card ───────────────────────────────────────────────────────────────
 export function createPubscanCard(container, deps) {
@@ -126,6 +191,12 @@ export function createPubscanCard(container, deps) {
     rules: { ...DEFAULT_RULES }, ruleStats: null,
     wordNote: new Map(),   // wordKey → { kind: 'failed'|'rejected', announce } after "Ordet är rätt"
     statsOpen: false, navigatingUntil: 0,
+    // The Worker's check of every published lot. data: GET /published-scan/results
+    // (null before the first fetch, or a Worker without the route); failed: the
+    // last fetch did not go through (data is then the last good one, if any).
+    live: { data: null, fetchedAt: 0, failed: false },
+    liveBusy: false, liveMsg: null,
+    liveFixed: readLiveFixed(),
   };
   const pop = createPopover();
 
@@ -141,7 +212,7 @@ export function createPubscanCard(container, deps) {
 
   // ── Data ──
   async function loadSideData() {
-    const st = await deps.storage.get([K.ignored, K.sticky, K.localWhitelist, K.trusted, K.skips, K.confirmed, K.rules]);
+    const st = await deps.storage.get([K.ignored, K.sticky, K.localWhitelist, K.trusted, K.skips, K.confirmed, K.rules, K.live]);
     S.rules = normalizeRules(st[K.rules]);
     S.ignored = { ...(st[K.ignored] || {}) };
     S.sticky = st[K.sticky] || {};
@@ -149,13 +220,18 @@ export function createPubscanCard(container, deps) {
     S.skips = st[K.skips] || { scanId: null, keys: {} };
     S.confirmedHere = new Set(Object.keys(st[K.confirmed] || {}));
     S.whitelist = new Set(Object.keys(st[K.localWhitelist] || {}).map(w => w.toLowerCase()));
+    // The last good published check, until (or unless) a fresh one arrives.
+    const cached = st[K.live];
+    if (!S.live.data && validLive(cached?.data)) S.live = { data: cached.data, fetchedAt: Number(cached.fetchedAt) || 0, failed: false };
 
-    const [cfgResp, ignoredResp, wlResp, supResp] = await Promise.all([
+    const [cfgResp, ignoredResp, wlResp, supResp, live] = await Promise.all([
       deps.send({ type: 'spellcheck-fetch', method: 'GET', path: '/config' }),
       deps.send({ type: 'spellcheck-fetch', method: 'GET', path: '/ignored' }),
       deps.send({ type: 'spellcheck-fetch', method: 'GET', path: '/whitelist?status=all' }),
       deps.send({ type: 'spellcheck-fetch', method: 'GET', path: '/pub/suppress' }),
+      fetchLive(),
     ]);
+    S.live = live || { ...S.live, failed: true };
     // One set of rule switches for every machine (Worker /config); keep the last
     // one seen. A Worker from before the switches only sends { ruleLevel }.
     if (cfgResp?.success && (cfgResp.data?.rules || cfgResp.data?.ruleLevel)) {
@@ -187,6 +263,57 @@ export function createPubscanCard(container, deps) {
     if (resp?.success && resp.data) { S.summary = resp.data; S.summaryAt = Date.now(); }
     if (rules?.success && rules.data) S.ruleStats = rules.data;
   }
+
+  // GET /published-scan/results → a new S.live, or null when it could not be
+  // fetched (the caller keeps the last good one). A good response is also kept
+  // in storage, so a failed fetch later still has something true to show.
+  async function fetchLive() {
+    const resp = await deps.send({ type: 'spellcheck-fetch', method: 'GET', path: '/published-scan/results' });
+    if (!resp?.success) return null;
+    const fetchedAt = Date.now();
+    // 404 (a Worker without the route yet): nothing has been checked.
+    if (resp.data == null) return { data: null, fetchedAt, failed: false };
+    if (!validLive(resp.data)) return null;
+    await deps.storage.set({ [K.live]: { data: resp.data, fetchedAt } });
+    return { data: resp.data, fetchedAt, failed: false };
+  }
+
+  // POST /published-scan/run. Resolves { ok, status } (status: 409 already
+  // running, 429 too soon, 502 Auctionet failed, 0 no answer / timeout).
+  async function runLive(body) {
+    const resp = await deps.send({ type: 'spellcheck-fetch', method: 'POST', path: '/published-scan/run', body });
+    if (resp?.success && resp.data?.ok !== false) return { ok: true, status: 200 };
+    return { ok: false, status: Number(/HTTP (\d{3})/.exec(resp?.error || '')?.[1]) || 0 };
+  }
+
+  // "Kontrollera publicerade nu": check every live lot now (can take minutes).
+  async function runLiveNow() {
+    S.liveBusy = true;
+    S.liveMsg = null;
+    S.focusAfter = '[data-action="live-run"]';
+    draw();
+    const { ok, status } = await runLive({});
+    const live = await fetchLive();
+    S.live = live || { ...S.live, failed: true };
+    S.liveBusy = false;
+    // A failed run the status line already reports (lastRun.ok false) needs no second line.
+    const reported = S.live.data?.lastRun && S.live.data.lastRun.ok === false;
+    S.liveMsg = ok ? null
+      : status === 409 ? 'En kontroll pågår redan. Resultatet visas här när den är klar.'
+      : status === 429 ? 'Föremålen kontrollerades nyss. Försök igen om en stund.'
+      : status === 502 && reported ? null
+      : status === 502 ? 'Auctionet svarade inte, så kontrollen kunde inte göras. Det tidigare resultatet visas.'
+      : 'Kontrollen kunde inte göras just nu. Försök igen om en stund.';
+    S.focusAfter = '[data-action="live-run"]';
+    draw();
+  }
+
+  // The latest run went through and has a result: only then may "0" or the
+  // finish line show. A lot that could not be checked is never "no errors".
+  const liveData = () => S.live.data;
+  const liveTrusted = () => !!(liveData()?.lastOk && liveData()?.lastRun?.ok);
+  const liveClean = () => liveTrusted() && !(Number(liveData().lastRun.unchecked) > 0);
+  const liveRow = id => (liveData()?.rows || []).find(w => Number(w.item_id) === Number(id)) || null;
 
   const scanId = () => S.scan?.scannedAt || null;
 
@@ -243,15 +370,45 @@ export function createPubscanCard(container, deps) {
     return 5;
   }
 
+  // Published lots with red spelling, one row per item: the Worker's check of
+  // every live lot merged with this machine's sticky list (items it saw being
+  // published with errors). The sticky entry's issues win: they come from the
+  // admin edit page and are rechecked on return. The Worker adds when the lot
+  // ends, when it was published, its bids and its public URL.
   function publishedRows() {
-    return Object.values(S.sticky)
-      .filter(e => e.isPublished && !S.ignored[e.itemId])
-      .map(e => ({ item: e, ...leveled(e), rank: 0, worst: 'block', published: true }))
+    const live = new Map((liveData()?.rows || []).map(w => [Number(w.item_id), w]).filter(([id]) => id > 0));
+    const items = [];
+    for (const e of Object.values(S.sticky)) {
+      if (!e.isPublished) continue;
+      const id = Number(e.itemId);
+      items.push({ ...e, ...liveFields(live.get(id)), itemId: id, pubAt: Date.parse(live.get(id)?.published_at) || e.publishedAt || null, published: true });
+      live.delete(id);
+    }
+    for (const [id, w] of live) {
+      // Fixed on the edit page, but Auctionet's public API had not caught up
+      // when the Worker last looked: hidden until a later check sees it again.
+      if (S.liveFixed[id] && !(Date.parse(w.last_seen) > S.liveFixed[id])) continue;
+      items.push({
+        itemId: id, title: liveTitle(w), estimate: Number(w.estimate) || 0, imageCount: null,
+        editUrl: `/admin/sas/items/${id}/edit`, showUrl: `/admin/sas/items/${id}`,
+        issues: Array.isArray(w.issues) ? w.issues : [], ...liveFields(w), pubAt: Date.parse(w.published_at) || null, published: true,
+      });
+    }
+    const ends = r => Date.parse(r.item.endsAt) || Infinity;
+    const value = r => r.item.estimate || 0;
+    return items
+      // An ended lot can no longer be put right for its bidders.
+      .filter(it => !S.ignored[it.itemId] && !(Date.parse(it.endsAt) <= Date.now()))
+      .map(it => ({ item: it, ...leveled(it), rank: 0, worst: 'block', published: true }))
       .filter(r => r.all.some(i => i.level === 'block'))
-      .sort((a, b) => (b.item.publishedAt || 0) - (a.item.publishedAt || 0));
+      .sort((a, b) => ends(a) - ends(b) || value(b) - value(a));
   }
 
-  function filterTab(all, tab) {
+  // Ends within 24 h, or worth ≥ 3 000 kr: also at the very top of Att åtgärda.
+  // A sticky row without an end time qualifies by value only.
+  const urgentPublished = r => (r.item.estimate || 0) >= HIGH_VALUE || Date.parse(r.item.endsAt) - Date.now() < URGENT_MS;
+
+  function filterTab(all, tab, pub = publishedRows()) {
     const live = all.filter(r => !r.ignored);
     const todo = live.filter(r => !r.done);
     const value = r => r.item.estimate || 0;
@@ -259,9 +416,15 @@ export function createPubscanCard(container, deps) {
     const byValue = list => list.sort((a, b) => value(b) - value(a));
     const red = r => (r.photoWorst === 'block' ? 0 : 1);
     switch (tab) {
-      case 'todo': return [...publishedRows(), ...byRank(todo)];
+      case 'todo': {
+        // Once per tab: a lot published since the last queue scan is listed as published.
+        const top = pub.filter(urgentPublished);
+        const ids = new Set(top.map(r => Number(r.item.itemId)));
+        return [...top, ...byRank(todo.filter(r => !ids.has(Number(r.item.itemId))))];
+      }
       case 'photo': return live.filter(r => r.photoWorst).sort((a, b) => red(a) - red(b) || value(b) - value(a));
       case 'done': return byValue(live.filter(r => r.done));
+      case 'published': return pub;
       case 'ignored': return byValue(all.filter(r => r.ignored));
       default: return [];
     }
@@ -271,13 +434,16 @@ export function createPubscanCard(container, deps) {
   function draw() {
     if (!S.scan) return;
     const all = rows();
+    const pub = publishedRows();
+    // Published lots stay out of the readiness bar: it measures the queue.
     const total = all.length;
     const ready = all.filter(r => r.done || r.ignored).length;
-    const counts = Object.fromEntries(TABS.map(t => [t.id, filterTab(all, t.id).length]));
+    const counts = Object.fromEntries(TABS.map(t => [t.id, filterTab(all, t.id, pub).length]));
     if (!TABS.some(t => t.id === S.tab)) S.tab = 'todo';
-    const list = filterTab(all, S.tab);
+    const list = filterTab(all, S.tab, pub);
     const mode = S.tab === 'photo' ? 'photo' : 'text';
-    const blockCount = all.filter(r => !r.ignored && !r.done && r.worst === 'block').length + publishedRows().length;
+    // The urgent published lots are in "Måste rättas", so they count there too.
+    const blockCount = all.filter(r => !r.ignored && !r.done && r.worst === 'block').length + pub.filter(urgentPublished).length;
     const fixCount = all.filter(r => !r.ignored && !r.done && r.worst === 'fix').length;
     const grey = greyRows(all);
     const highValueTodo = all.filter(r => !r.ignored && !r.done && (r.item.estimate || 0) >= HIGH_VALUE).length;
@@ -295,6 +461,7 @@ export function createPubscanCard(container, deps) {
           <div class="ext-pk__titles">
             <h2 class="ext-pk__title" id="ext-pk-title">Publiceringskontroll</h2>
             <p class="ext-pk__meta">${metaHTML()}</p>
+            ${weekendHTML()}
           </div>
           <div class="ext-pk__readiness">
             <div class="ext-pk__ready-label">
@@ -318,12 +485,13 @@ export function createPubscanCard(container, deps) {
           ${TABS.filter(t => !t.onlyIfAny || counts[t.id] || S.tab === t.id).map(t => `
             <button type="button" role="tab" class="ext-pk-tab" id="ext-pk-tab-${t.id}" data-action="tab" data-tab="${t.id}"
               aria-selected="${S.tab === t.id}" aria-controls="ext-pk-panel" tabindex="${S.tab === t.id ? 0 : -1}">
-              ${t.icon ? ICON[t.icon] : ''}<span>${esc(t.label)}</span><span class="ext-pk-tab__count ext-pk__num">${counts[t.id]}</span>${t.id === 'todo' && grey.length ? `<span class="ext-pk-tab__extra">· ${grey.length} att kontrollera</span>` : ''}
+              ${t.icon ? ICON[t.icon] : ''}<span>${esc(t.label)}</span>${tabCountHTML(t.id, counts[t.id])}${t.id === 'todo' && grey.length ? `<span class="ext-pk-tab__extra">· ${grey.length} att kontrollera</span>` : ''}
             </button>`).join('')}
         </div>
 
         <div class="ext-pk__panel" id="ext-pk-panel" role="tabpanel" tabindex="-1" aria-labelledby="ext-pk-tab-${S.tab}">
           ${S.tab === 'todo' ? todoPanelHTML(list, grey, total, counts)
+            : S.tab === 'published' ? livePanelHTML(list)
             : list.length ? `${S.tab === 'photo' ? photoNoteHTML() : ''}<ol class="ext-pk__list">${list.map(r => rowHTML(r, mode)).join('')}</ol>` : emptyHTML(S.tab, total, counts)}
         </div>
 
@@ -406,6 +574,96 @@ export function createPubscanCard(container, deps) {
       : `Fotokön stoppar inte publicering än. ${red}`}</span></div>`;
   }
 
+  // A tab's count. "Publicerade med fel" is red while anything is in it, and
+  // shows "–", never "0", until a run has gone through and checked every lot.
+  function tabCountHTML(id, n) {
+    if (id === 'published' && !n && !liveClean()) {
+      return '<span class="ext-pk-tab__count ext-pk__num"><span aria-hidden="true">–</span><span class="ext-pk-sr">inte kontrollerat</span></span>';
+    }
+    return `<span class="ext-pk-tab__count ext-pk__num${id === 'published' && n ? ' ext-pk-tab__count--alert' : ''}">${n}</span>`;
+  }
+
+  // Mondays: what the Worker found over the weekend. A cached Monday result
+  // is not news on Tuesday, so it only shows within 36 h of the weekend's end.
+  function weekendHTML() {
+    const w = liveData()?.weekend;
+    const found = Number(w?.found) || 0;
+    if (!found || !(Date.now() - Date.parse(w.to) < 36 * 60 * 60 * 1000)) return '';
+    const fixed = Math.min(Number(w.fixed) || 0, found);
+    const what = found === 1 ? '1 publicerat föremål' : `${found} publicerade föremål`;
+    const how = !fixed ? 'inget rättat än'
+      : fixed === found ? (found === 1 ? 'redan rättat' : 'alla rättade')
+      : `${fixed} redan ${fixed === 1 ? 'rättat' : 'rättade'}`;
+    return `<p class="ext-pk__weekend">Helgen: ${esc(what)} med fel hittades (${esc(how)}).</p>`;
+  }
+
+  // The line above the published list: when the lots were last checked, or
+  // why there is no fresh result. Never a "0" after a failed or missing run.
+  function liveStatusText() {
+    if (S.liveBusy) return 'Kontrollerar alla publicerade föremål – det kan ta några minuter.';
+    const d = liveData();
+    const fetchNote = S.live.failed ? 'Kunde inte hämta det senaste resultatet. ' : '';
+    if (!d) return S.live.failed ? 'Kunde inte hämta resultatet. Försök igen om en stund.' : 'Inte kontrollerat än.';
+    const run = d.lastRun, ok = d.lastOk;
+    if (!run && !ok) return `${fetchNote}Inte kontrollerat än.`;
+    if (run && !run.ok) {
+      return `${fetchNote}Senaste kontrollen misslyckades ${dayClock(run.at)}${ok ? ` – visar resultatet från ${dayClock(ok.at)}.` : '.'}`;
+    }
+    const last = run || ok;
+    const lots = Number(last.lots) || 0;
+    const unchecked = Number(run?.unchecked) || 0;
+    return `${fetchNote}Senast kontrollerad ${dayClock(last.at)} · ${plural(lots, 'föremål', 'föremål')}${unchecked ? ` · ${unchecked} kunde inte kontrolleras` : ''}`;
+  }
+
+  // "Publicerade med fel": the check button and its status, the note about
+  // bidders, then the lots (ends soonest first, then value).
+  function livePanelHTML(list) {
+    const d = liveData();
+    const warn = !S.liveBusy && (S.live.failed || (d?.lastRun && !d.lastRun.ok));
+    return `
+      <div class="ext-pk-live">
+        <div class="ext-pk-live__bar">
+          <p class="ext-pk-live__status${warn ? ' ext-pk-live__status--warn' : ''}" role="status">${warn ? ICON.alert : ''}<span>${esc(liveStatusText())}</span></p>
+          <button type="button" class="ext-pk-btn ext-pk-btn--secondary" data-action="live-run" aria-disabled="${S.liveBusy}">${S.liveBusy
+            ? '<span class="ext-pk__spinner" aria-hidden="true"></span><span>Kontrollerar publicerade…</span>'
+            : `${ICON.refresh}<span>Kontrollera publicerade nu</span>`}</button>
+        </div>
+        ${S.liveMsg ? `<p class="ext-pk-live__msg" role="alert">${ICON.alert}<span>${esc(S.liveMsg)}</span></p>` : ''}
+        ${list.length ? `<p class="ext-pk-live__note">${ICON.info}<span>${esc(LIVE_NOTE)}</span></p>` : ''}
+      </div>
+      ${list.length ? `<ol class="ext-pk__list">${list.map(r => rowHTML(r, 'text')).join('')}</ol>` : liveEmptyHTML()}`;
+  }
+
+  function liveEmptyHTML() {
+    const d = liveData();
+    const box = (title, text, good = false) => `<div class="ext-pk__empty${good ? ' ext-pk__empty--good' : ''}">
+      ${good ? ICON.checkCircle : ''}<p class="ext-pk__empty-title">${esc(title)}</p>${text ? `<p class="ext-pk__empty-text">${esc(text)}</p>` : ''}</div>`;
+    if (S.liveBusy) return box('Kontrollerar de publicerade föremålen', 'Listan fylls i när kontrollen är klar.');
+    if (!d) {
+      return S.live.failed ? box('Kunde inte hämta resultatet', 'Försök igen om en stund.')
+        : box('Inget att visa än', 'Tryck på ”Kontrollera publicerade nu” för att kontrollera föremålen som ligger ute.');
+    }
+    if (!d.lastOk) {
+      return d.lastRun ? box('Inget resultat än', 'Försök igen om en stund.')
+        : box('Inget att visa än', 'Tryck på ”Kontrollera publicerade nu” för att kontrollera föremålen som ligger ute.');
+    }
+    if (!liveTrusted()) return box('Inga fel att visa just nu', 'Den senaste kontrollen misslyckades, så listan kan vara ofullständig.');
+    const unchecked = Number(d.lastRun.unchecked) || 0;
+    if (unchecked) return box('Inga fel bland de kontrollerade föremålen', `${plural(unchecked, 'föremål', 'föremål')} kunde inte kontrolleras. Försök igen om en stund.`);
+    const lots = Number(d.lastRun.lots) || 0;
+    return box('Inga fel hittades bland de publicerade föremålen', lots > 1 ? `Alla ${lots} föremål som ligger ute ser bra ut.` : '', true);
+  }
+
+  // Under a published lot's title: "Publicerad 11 dec · slutar om 2 d 4 h · 3 bud".
+  function liveMetaHTML(item) {
+    const parts = [];
+    if (item.pubAt) parts.push(`Publicerad ${esc(dayText(item.pubAt))}`);
+    const end = Date.parse(item.endsAt);
+    if (end) parts.push(`<span class="ext-pk-row__ends${end - Date.now() < URGENT_MS ? ' ext-pk-row__ends--soon' : ''}">slutar om ${esc(endsIn(end))}</span>`);
+    if (item.bidCount != null) parts.push(item.bidCount ? esc(plural(item.bidCount, 'bud', 'bud')) : 'inga bud');
+    return parts.length ? `<p class="ext-pk-row__live">${ICON.clock}<span>${parts.join(' · ')}</span></p>` : '';
+  }
+
   // "Klar" items that still have grey words to look at. They are not work that
   // blocks publishing, so they sit in their own section under "Måste rättas".
   function greyRows(all) {
@@ -452,10 +710,13 @@ export function createPubscanCard(container, deps) {
   }
 
   function emptyHTML(tab, total, counts = {}) {
+    // The queue is clear, but lots already out may not be: say where they are.
+    const pub = counts.published
+      ? ` ${counts.published === 1 ? '1 publicerat föremål har fel – det' : `${counts.published} publicerade föremål har fel – de`} finns under ”Publicerade med fel”.` : '';
     const msg = {
       todo: total
-        ? ['Allt klart att publicera', counts.photo ? `Texten är klar på alla föremål. ${plural(counts.photo, 'föremål', 'föremål')} väntar på bilder i Fotokön.` : 'Alla föremål i kön ser bra ut.']
-        : ['Kön är tom', 'Inga föremål väntar på publicering.'],
+        ? ['Allt klart att publicera', (counts.photo ? `Texten är klar på alla föremål. ${plural(counts.photo, 'föremål', 'föremål')} väntar på bilder i Fotokön.` : 'Alla föremål i kön ser bra ut.') + pub]
+        : ['Kön är tom', `Inga föremål väntar på publicering.${pub}`],
       photo: ['Fotokön är tom', 'Inga föremål väntar på fler bilder.'],
       done: ['Inga klara föremål än', 'Föremål flyttas hit när texten är klar.'],
       ignored: ['Inga ignorerade föremål', ''],
@@ -530,11 +791,11 @@ export function createPubscanCard(container, deps) {
         <div class="ext-pk-row__inner">
           <div class="ext-pk-row__head">
             <span class="ext-pk-row__value ext-pk__num${high ? ' ext-pk-row__value--high' : ''}">${high ? ICON.gem : ''}${esc(kr(item.estimate))}</span>
-            <a class="ext-pk-row__title" href="${esc(safeHref(item.showUrl || item.editUrl))}" title="${esc(title)}">${esc(title)}</a>
-            ${r.published ? `<span class="ext-pk-pill ext-pk-pill--published">${ICON.clock}Publicerad ${esc(relTime(new Date(item.publishedAt).toISOString()))}</span>` : ''}
+            <a class="ext-pk-row__title" href="${esc(safeHref((r.published && item.url) || item.showUrl || item.editUrl))}" title="${esc(title)}">${esc(title)}</a>
             ${state === 'done' ? `<span class="ext-pk-pill ext-pk-pill--done">${ICON.check}Klar</span>` : ''}
             ${ignoreBtn || primary ? `<div class="ext-pk-row__actions">${ignoreBtn}${primary}</div>` : ''}
           </div>
+          ${r.published ? liveMetaHTML(item) : ''}
 
           ${badges ? `<div class="ext-pk-row__badges">${badges}${tipsToggle}</div>${tipsList}` : ''}
           ${redWords.map(i => wordCardHTML(i, item, i === firstRed)).join('')}
@@ -690,6 +951,12 @@ export function createPubscanCard(container, deps) {
         : sw !== false ? `Från ${esc(kr(sw))}` : m.level ? `Nivå ${m.level}` : m.rule ? 'Avstängd' : 'Inte planerad';
       return `<tr><th scope="row">${esc(m.label)}</th><td class="ext-pk__num">${value}</td><td>${when}</td></tr>`;
     }).join('');
+    // Lots found live with errors. A fix counts only once a later check no
+    // longer finds the error (the Worker's rule); shown as it comes.
+    const fixedWord = n => (n === 1 ? 'rättat' : 'rättade');
+    const l7 = liveData()?.last7;
+    const liveMeasure = `<tr><th scope="row">Publicerade med fel, senaste 7 dagar</th><td class="ext-pk__num">${l7
+      ? `${plural(Number(l7.found) || 0, 'föremål', 'föremål')} <span class="ext-pk-stats__n">(${Number(l7.fixed) || 0} ${fixedWord(Number(l7.fixed) || 0)})</span>` : '–'}</td><td>Aktiv</td></tr>`;
     // The generic pairs, most common first: what to move to the curated list
     // (or a stop list) after a few weeks.
     const pairs = (S.ruleStats?.pairs || []).slice(0, 12);
@@ -720,12 +987,20 @@ export function createPubscanCard(container, deps) {
       const t = tally(w.rules || {}, ids);
       return { wrong: acc.wrong + t.wrong, decided: acc.decided + t.decided };
     }, { wrong: 0, decided: 0 });
+    // Published with errors per week (Worker), matched on the week id ("2026-W50").
+    const liveWeeks = new Map((liveData()?.weeks || []).map(w => [String(w.week), w]));
+    const liveCell = w => (w
+      ? `<td class="ext-pk__num">${Number(w.found) || 0} / ${Number(w.fixed) || 0} <span class="ext-pk-stats__n">rättade</span></td>`
+      : '<td class="ext-pk__num">–</td>');
+    const liveShown = weeks.map(w => liveWeeks.get(String(w.week))).filter(Boolean);
+    const liveTotal = liveShown.length
+      ? liveShown.reduce((t, w) => ({ found: t.found + (Number(w.found) || 0), fixed: t.fixed + (Number(w.fixed) || 0) }), { found: 0, fixed: 0 }) : null;
     const weekTable = weeks.length ? `
         <h3 class="ext-pk-stats__h">Träffsäkerhet per vecka</h3>
         <div class="ext-pk-stats__scroll"><table class="ext-pk-stats__table">
-          <thead><tr><th scope="col">Vecka</th><th scope="col">Rättade fel</th><th scope="col">Stavfel, falsklarm</th><th scope="col">Särskrivning, falsklarm</th><th scope="col">Kontrollera, falsklarm</th><th scope="col">Bilder, falsklarm</th></tr></thead>
-          <tbody>${weeks.map(w => `<tr><th scope="row">v${esc(String(w.week || '').slice(-2))}</th><td class="ext-pk__num">${Number(w.resolved) || 0}</td>${COLS.map(ids => cell(tally(w.rules || {}, ids))).join('')}</tr>`).join('')}</tbody>
-          <tfoot><tr><th scope="row">Totalt</th><td class="ext-pk__num">${weeks.reduce((n, w) => n + (Number(w.resolved) || 0), 0)}</td>${COLS.map(ids => cell(sum(ids), true)).join('')}</tr></tfoot>
+          <thead><tr><th scope="col">Vecka</th><th scope="col">Rättade fel</th><th scope="col">Publicerade med fel</th><th scope="col">Stavfel, falsklarm</th><th scope="col">Särskrivning, falsklarm</th><th scope="col">Kontrollera, falsklarm</th><th scope="col">Bilder, falsklarm</th></tr></thead>
+          <tbody>${weeks.map(w => `<tr><th scope="row">v${esc(String(w.week || '').slice(-2))}</th><td class="ext-pk__num">${Number(w.resolved) || 0}</td>${liveCell(liveWeeks.get(String(w.week)))}${COLS.map(ids => cell(tally(w.rules || {}, ids))).join('')}</tr>`).join('')}</tbody>
+          <tfoot><tr><th scope="row">Totalt</th><td class="ext-pk__num">${weeks.reduce((n, w) => n + (Number(w.resolved) || 0), 0)}</td>${liveCell(liveTotal)}${COLS.map(ids => cell(sum(ids), true)).join('')}</tr></tfoot>
         </table></div>
         <p class="ext-pk-stats__note">Falsklarm = godkända eller överhoppade ÷ (dessa + rättade). Bedöm på totalen, och först när den bygger på minst ${MIN_DECISIONS} beslut. Över 30 % betyder att regeln behöver justeras. Ligger Kontrollera under 20 % i 3–4 veckor kan den flyttas upp till Stavfel.</p>` : '';
 
@@ -736,7 +1011,7 @@ export function createPubscanCard(container, deps) {
         <h3 class="ext-pk-stats__h">Vad reglerna hade hittat, senaste ${Number(S.ruleStats?.days) || 30} dagarna</h3>
         <div class="ext-pk-stats__scroll"><table class="ext-pk-stats__table">
           <thead><tr><th scope="col">Regel</th><th scope="col">Föremål i kön</th><th scope="col">Gäller</th></tr></thead>
-          <tbody>${measureRows}</tbody>
+          <tbody>${liveMeasure}${measureRows}</tbody>
         </table></div>
         ${pairLine}
         ${weekTable}
@@ -806,7 +1081,8 @@ export function createPubscanCard(container, deps) {
 
   // ── Actions ──
   const rowOf = el => el.closest('.ext-pk-row');
-  const itemOf = id => S.scan?.items?.[id] || Object.values(S.sticky).find(e => String(e.itemId) === String(id));
+  const itemOf = id => S.scan?.items?.[id] || Object.values(S.sticky).find(e => String(e.itemId) === String(id))
+    || publishedRows().find(r => String(r.item.itemId) === String(id))?.item;
   const findRow = id => rows().find(r => String(r.item.itemId) === String(id)) || publishedRows().find(r => String(r.item.itemId) === String(id));
 
   function logEvent(e) {
@@ -873,6 +1149,7 @@ export function createPubscanCard(container, deps) {
         S.focusAfter = `#ext-pk-tab-${S.tab}`;
         return draw();
       case 'run': return S.progress ? undefined : deps.runScan();
+      case 'live-run': return S.liveBusy ? undefined : runLiveNow();
       case 'wordlist': return deps.openWordlist();
       case 'open': {
         // Auctionet's edit page, with the word marked; recheck on return.
@@ -1111,45 +1388,69 @@ export function createPubscanCard(container, deps) {
     draw();
   }
 
+  // The Worker rechecks one live lot from Auctionet's public API, then the
+  // results are reloaded. 409 means a full check is running: it covers the lot.
+  async function recheckLive(id) {
+    const { ok, status } = await runLive({ item_id: id });
+    return { live: await fetchLive(), ran: ok || status === 409 };
+  }
+
   // Recheck one item; a newly clean row folds away and the bar moves (spec §4.1).
-  // Resolves true once the background has answered.
+  // A queue item or a sticky (published-with-errors) entry is rechecked from the
+  // admin edit page by the background; a lot the Worker lists is also rechecked
+  // by the Worker, at the same time. Resolves true once the recheck went through.
   async function recheck(id, { announce = false } = {}) {
     id = Number(id);
     if (S.recheckBusy.has(id)) return false;
+    const local = !!(S.scan?.items?.[id] || S.sticky[id]);
+    const inLive = !!liveRow(id);
+    if (!local && !inLive) return false;
     S.recheckBusy.add(id);
     if (announce) draw();
-    const resp = await deps.send({ type: 'recheck-publication-item', itemId: id });
+    const [resp, worker] = await Promise.all([
+      local ? deps.send({ type: 'recheck-publication-item', itemId: id }) : null,
+      inLive ? recheckLive(id) : null,
+    ]);
     S.recheckBusy.delete(id);
-    if (!resp?.success) { draw(); return false; }
-    const summary = resp.fixed || resp.sticky === null ? loadSummary(true) : null;
+    const stickyResp = !!resp?.success && 'sticky' in resp;
+    const itemResp = !!resp?.success && !stickyResp && !!resp.item && !!S.scan?.items;
+    if (!stickyResp && !itemResp && !worker?.live) { draw(); return false; }
+    const summary = resp?.fixed || (stickyResp && resp.sticky === null) ? loadSummary(true) : null;
 
-    if ('sticky' in resp) {
-      // Published with errors (only in the sticky list): the updated entry, or
-      // null once it is fixed (the background has dropped it from storage).
-      const old = S.sticky[id];
-      const set = entry => {
+    const old = { sticky: S.sticky, item: S.scan?.items?.[id], live: S.live, fixed: S.liveFixed };
+    const apply = () => {
+      if (worker?.live) S.live = worker.live;
+      if (stickyResp) {
+        // The updated sticky entry, or null once it is fixed (the background
+        // has dropped it from storage).
         const sticky = { ...S.sticky };
-        if (entry) sticky[id] = entry; else delete sticky[id];
+        if (resp.sticky) sticky[id] = resp.sticky; else delete sticky[id];
         S.sticky = sticky;
-      };
-      await applyRecheck(id, () => set(resp.sticky), () => set(old));
-    } else if (resp.item && S.scan?.items) {
-      const items = S.scan.items, old = items[id];
-      await applyRecheck(id, () => { items[id] = resp.item; }, () => { items[id] = old; });
-    } else {
-      draw();
-      return false;
-    }
+        // Fixed on the edit page, while the Worker (reading the public API,
+        // which can lag) may still list it: hide its row for this session,
+        // until a later check sees the error again.
+        if (resp.sticky === null) S.liveFixed = { ...S.liveFixed, [id]: Math.max(Date.now(), Date.parse(liveRow(id)?.last_seen) || 0) };
+      } else if (itemResp) {
+        S.scan.items[id] = resp.item;
+      }
+    };
+    const revert = () => {
+      S.sticky = old.sticky; S.live = old.live; S.liveFixed = old.fixed;
+      if (itemResp) S.scan.items[id] = old.item;
+    };
+    await applyRecheck(id, apply, revert);
+    if (S.liveFixed !== old.fixed) writeLiveFixed(S.liveFixed);
     if (summary) { await summary; draw(); }
-    return true;
+    // With a local recheck, that one decides; a Worker-only row needs the Worker's run.
+    return local ? stickyResp || itemResp : !!(worker.ran && worker.live);
   }
 
   async function recheckPending() {
     const list = readPending();
     writePending(list); // drops the expired ones
     for (const { itemId } of list) {
-      // No longer in the queue or the published-with-errors list: nothing to recheck.
-      if (!S.scan?.items?.[itemId] && !S.sticky[itemId]) { clearPending(itemId); continue; }
+      // No longer in the queue, the sticky list or the Worker's list: nothing to recheck.
+      if (!S.scan?.items?.[itemId] && !S.sticky[itemId] && !liveRow(itemId)) { clearPending(itemId); continue; }
       if (await recheck(itemId)) clearPending(itemId);
     }
   }
@@ -1191,7 +1492,14 @@ export function createPubscanCard(container, deps) {
           <div class="ext-pk__tools"><button type="button" class="ext-pk-btn ext-pk-btn--primary" data-action="run">${ICON.refresh}<span>Kontrollera kön</span></button></div></header>
         </section>`;
     },
-    onVisible() { if (S.scan) recheckPending(); },
+    onVisible() {
+      if (!S.scan) return;
+      recheckPending();
+      // The Worker checks twice a day; a tab left open picks up the new result.
+      if (!S.liveBusy && Date.now() - S.live.fetchedAt > LIVE_TTL) {
+        fetchLive().then(live => { if (live) { S.live = live; draw(); } });
+      }
+    },
     showTab(id) {
       if (!TABS.some(t => t.id === id)) return;
       S.tab = id;

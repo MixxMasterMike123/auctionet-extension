@@ -29,7 +29,10 @@
 .ext-pubfix[data-tone="green"] .ext-pubfix__icon { color: var(--aet-green-text); }
 .ext-pubfix[data-tone="muted"] .ext-pubfix__icon { color: var(--aet-text-muted); }
 
-.ext-pubfix__text { margin: 0; min-width: 0; }
+.ext-pubfix__body { min-width: 0; }
+.ext-pubfix .ext-pubfix__text { margin: 0; min-width: 0; }
+/* Published lot: a quiet second line under the text (spelling fixes need not go to bidders). */
+.ext-pubfix .ext-pubfix__note { margin: 2px 0 0; font-size: 12px; line-height: 1.4; color: var(--aet-text-muted); }
 .ext-pubfix__text strong { font-weight: 600; }
 
 .ext-pubfix__actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 4px; }

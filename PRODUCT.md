@@ -41,8 +41,9 @@ It works inside the admin pages the house already uses, and its spelling check k
     5. The thresholds drop to 3 000 kr.
   - Rules that are not active yet show only as a collapsed "ⓘ N tips". They are never a coloured badge and never appear on "Klar" rows.
   - They are still measured, so each step can be argued with the house's own numbers.
-  - Photos are the photographer's job, in the **Fotokö** (sorted by value). They only stop "Klar" from level 4.
-  - Three tabs: Att åtgärda (always opened first, never a remembered tab), Fotokö and Klara. Ignorerade shows only when it has items.
+  - Photos are the photographer's job, in the **Fotokö** (sorted by value). They only stop "Klar" once the photo switch is on (level 4).
+  - Tabs: Att åtgärda (always opened first, never a remembered tab), Fotokö, Klara and **Publicerade med fel**. Ignorerade shows only when it has items.
+  - Publicerade med fel holds lots already live on auctionet.com with red spelling errors. The Worker checks them at 06:30 and 12:30 every day. Lots ending within 24 h or worth ≥ 3 000 kr also top Att åtgärda. A spelling fix on a live lot is not a substantial change, so it need not be pushed to bidders.
   - Att åtgärda has two sections. "Måste rättas" comes first, or "Allt klart att publicera" when nothing is red. Below it, "Ord att kontrollera" is collapsed unless an item is ≥ 3 000 kr.
   - The tab count is red items only, plus a quiet "· N att kontrollera".
 - Shared state lives in a Cloudflare Worker + D1 (whitelist, ignored items, spellcheck cache, dictionary); there is no user login.

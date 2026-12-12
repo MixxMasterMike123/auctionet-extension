@@ -2,6 +2,8 @@
 //
 // The card on /admin/sas links here with ?pubfix=<id>&hl=<word>&to=<suggestion>&field=<title|description|condition>
 // and kind=check (grey word), split (särskrivning: hl is the pair, "vit guld") or hyphen ("vit och rödguld").
+// live=1: the lot is already published; a quiet second line says a spelling fix
+// need not be sent to the bidders (on Auctionet the cataloguer decides whether to).
 // This marks the word in Auctionet's own field and offers one button that swaps
 // it for the suggestion. Nothing is saved: the cataloguer saves on Auctionet as
 // usual, and the card rechecks the item when they go back.
@@ -15,7 +17,8 @@ const FIELDS = {
   description: { sel: '#item_description_sv', sv: 'beskrivningen' },
   condition: { sel: '#item_condition_sv', sv: 'konditionen' },
 };
-const PARAMS = ['pubfix', 'hl', 'to', 'field', 'kind'];
+const PARAMS = ['pubfix', 'hl', 'to', 'field', 'kind', 'live'];
+const LIVE_NOTE = 'En stavningsrättelse är ingen väsentlig ändring – den behöver normalt inte skickas till budgivarna.';
 const esc = v => escapeHTML(String(v ?? ''));
 
 // Whole-word, case-insensitive match that also works for å/ä/ö. The spaces of
@@ -61,6 +64,7 @@ export function initPubfixAssist() {
   const fieldKey = q.get('field');
   const kind = q.get('kind');
   const check = kind === 'check'; // a grey "Kontrollera" word: maybe right, maybe not
+  const live = q.get('live') === '1'; // opened from a lot that is already published
 
   // A refresh should not bring the bar back.
   try {
@@ -82,9 +86,14 @@ export function initPubfixAssist() {
   bar.className = 'ext-pubfix';
   bar.setAttribute('role', 'region');
   bar.setAttribute('aria-label', 'Rättning från publiceringskontrollen');
+  // A published lot gets a quiet second line, outside the live region so it is
+  // not read out again on every change.
   bar.innerHTML = `
     <span class="ext-pubfix__icon" aria-hidden="true"></span>
-    <p class="ext-pubfix__text" role="status"></p>
+    <div class="ext-pubfix__body">
+      <p class="ext-pubfix__text" role="status"></p>
+      ${live ? `<p class="ext-pubfix__note">${esc(LIVE_NOTE)}</p>` : ''}
+    </div>
     <div class="ext-pubfix__actions"></div>`;
   const iconEl = bar.querySelector('.ext-pubfix__icon');
   const textEl = bar.querySelector('.ext-pubfix__text');

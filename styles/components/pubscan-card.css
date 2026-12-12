@@ -73,6 +73,9 @@
 .ext-pk__weekly { font-size: 12px; color: var(--aet-text-muted); }
 .ext-pk__weekly strong { color: var(--aet-text-secondary); }
 
+/* Mondays: "Helgen: 3 publicerade föremål med fel hittades (1 redan rättat)." */
+.ext-pk .ext-pk__weekend { margin-top: 4px; font-size: 12px; color: var(--aet-text-secondary); }
+
 .ext-pk__tools { display: flex; gap: 6px; }
 
 /* ── Buttons ────────────────────────────────────────────────────────── */
@@ -135,6 +138,9 @@
   font-size: 12px; font-weight: 600; text-align: center;
 }
 .ext-pk-tab[aria-selected="true"] .ext-pk-tab__count { background: var(--aet-blue-tint); color: var(--aet-blue-dark); }
+/* "Publicerade med fel": live on Auctionet now, so its count is red while it has any. */
+.ext-pk-tab .ext-pk-tab__count--alert,
+.ext-pk-tab[aria-selected="true"] .ext-pk-tab__count--alert { background: var(--aet-red); color: #fff; }
 /* "· 1 att kontrollera": grey words still waiting, quieter than the count. */
 .ext-pk-tab__extra { margin-left: -2px; font-size: 12px; font-weight: 400; color: var(--aet-text-muted); }
 
@@ -196,7 +202,14 @@
   padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600;
 }
 .ext-pk-pill--done { background: var(--aet-green-light); color: var(--aet-green-text); }
-.ext-pk-pill--published { background: var(--aet-bg-hover); color: var(--aet-text-secondary); font-weight: 500; }
+
+/* A published lot, under its title: "Publicerad 11 dec · slutar om 5 h · 2 bud". */
+.ext-pk .ext-pk-row__live {
+  display: flex; align-items: center; gap: 6px;
+  margin: 4px 0 0 var(--pk-indent); font-size: 12px; color: var(--aet-text-muted);
+}
+.ext-pk-row__live .ext-pk-icon { width: 14px; height: 14px; }
+.ext-pk-row__ends--soon { color: var(--aet-amber-text); font-weight: 600; }
 
 .ext-pk-row--done .ext-pk-row__title,
 .ext-pk-row--ignored .ext-pk-row__title { font-weight: 500; color: var(--aet-text-secondary); }
@@ -290,6 +303,25 @@
   background: var(--aet-bg-soft); font-size: 12px; color: var(--aet-text-secondary);
 }
 .ext-pk__note .ext-pk-icon { flex: none; width: 14px; height: 14px; color: var(--aet-text-muted); }
+
+/* "Publicerade med fel": when the lots were last checked, the button that
+   checks them now, and the quiet note about bidders. */
+.ext-pk-live {
+  display: grid; gap: 6px;
+  padding: 10px 16px; border-bottom: 1px solid var(--aet-border);
+  background: var(--aet-bg-soft);
+}
+.ext-pk-live__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ext-pk .ext-pk-live__status,
+.ext-pk .ext-pk-live__note,
+.ext-pk .ext-pk-live__msg { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; }
+.ext-pk .ext-pk-live__status { color: var(--aet-text-secondary); }
+.ext-pk .ext-pk-live__status--warn { color: var(--aet-amber-text); font-weight: 600; }
+.ext-pk .ext-pk-live__note { color: var(--aet-text-muted); }
+.ext-pk .ext-pk-live__msg { color: var(--aet-text); font-weight: 600; }
+.ext-pk-live .ext-pk-icon { flex: none; width: 14px; height: 14px; }
+.ext-pk-live__note .ext-pk-icon { color: var(--aet-text-muted); }
+.ext-pk-live__msg .ext-pk-icon { color: var(--aet-amber-deep); }
 
 .ext-pk .ext-pk-tips { list-style: none; margin: 6px 0 0 var(--pk-indent); display: grid; gap: 4px; }
 .ext-pk-tips li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--aet-text-secondary); }

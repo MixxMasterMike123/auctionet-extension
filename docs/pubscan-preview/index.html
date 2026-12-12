@@ -65,7 +65,55 @@
     estimate: 3500, isPublished: true, publishedAt: Date.now() - 26 * 3600000, firstDetectedAt: Date.now() - 30 * 3600000,
     issues: [spellIssue({ word: 'sterlingssilver', raw: 'Sterlingssilver', correction: 'sterlingsilver', kind: 'spelling' }, ['HALSBAND, silver, Sterlingssilver, Georg Jensen.', '', ''])] } };
 
+  // The Worker's check of every published lot (GET /published-scan/results).
+  // ?live=fail (latest run failed, older lastOk) | never | empty | fetchfail
+  // (the GET fails, a cached result is shown); ?day=monday (weekend line).
+  const H = 3600000, now = Date.now();
+  const iso = ms => new Date(ms).toISOString();
+  const liveIssues = (flags, title) => flags.map(f => spellIssue(f, [title, '', '']));
+  const christoforo = 'Kompostion, färglitografi, signerad och numrerad 244/280.';
+  const ringTitle = 'RING, 18k vit guld, med briljant ca 0,10 ct.';
+  const halsband = 'HALSBAND, silver, Sterlingssilver, Georg Jensen.';
+  const liveRows = [
+    { item_id: 5615627, title: christoforo, artist: 'JOHN CHRISTOFORO', estimate: 3000, ends_at: iso(now + 5 * H + 20 * 60000),
+      published_at: iso(now - 26 * H), bid_count: 2, url: 'https://auctionet.com/sv/5615627-john-christoforo-kompostion-fargitografi',
+      issues: liveIssues([{ word: 'kompostion', raw: 'Kompostion', correction: 'komposition', kind: 'spelling' }], christoforo),
+      first_seen: iso(now - 20 * H), last_seen: iso(now - 2 * H) },
+    // Also in this machine's sticky list: its issues win, the Worker adds the rest.
+    { item_id: 5611002, title: halsband, artist: null, estimate: 3500, ends_at: iso(now + 74 * H + 20 * 60000),
+      published_at: iso(now - 27 * H), bid_count: 0, url: 'https://auctionet.com/sv/5611002-halsband-silver-georg-jensen',
+      issues: liveIssues([{ word: 'sterlingssilver', raw: 'Sterlingssilver', correction: 'sterlingsilver', kind: 'spelling' }], halsband),
+      first_seen: iso(now - 20 * H), last_seen: iso(now - 2 * H) },
+    // Under 3 000 kr and more than a day left: only in "Publicerade med fel".
+    { item_id: 5615702, title: ringTitle, artist: null, estimate: 1800, ends_at: iso(now + 52 * H + 20 * 60000),
+      published_at: iso(now - 72 * H), bid_count: 3, url: 'https://auctionet.com/sv/5615702-ring-18k-vitguld-med-briljant',
+      issues: liveIssues(pairFlags(ringTitle), ringTitle), first_seen: iso(now - 68 * H), last_seen: iso(now - 2 * H) },
+  ];
+  const liveQ = q.get('live');
+  const okRun = { at: iso(now - 2 * H), ok: true, error: null, kind: 'cron', lots: 601, flagged: liveRows.length, unchecked: 0 };
+  const liveResults = {
+    lastRun: okRun, lastOk: { at: okRun.at, lots: 601, flagged: liveRows.length }, rows: liveRows,
+    weekend: q.get('day') === 'monday' ? { from: iso(now - 58 * H), to: iso(now - 10 * H), found: 3, fixed: 1 } : null,
+    last7: { found: 5, fixed: 2 },
+    weeks: [{ week: '2026-W50', found: 4, fixed: 1 }, { week: '2026-W49', found: 2, fixed: 2 }],
+  };
+  if (liveQ === 'fail') {
+    liveResults.lastRun = { at: iso(now - 25 * 60000), ok: false, error: 'Auctionet API 502', kind: 'cron', lots: 0, flagged: 0, unchecked: 0 };
+    liveResults.lastOk = { at: iso(now - 24 * H - 2 * H), lots: 598, flagged: liveRows.length };
+  }
+  if (liveQ === 'never') Object.assign(liveResults, { lastRun: null, lastOk: null, rows: [], last7: { found: 0, fixed: 0 }, weeks: [] });
+  if (liveQ === 'empty') Object.assign(liveResults, { rows: [], lastRun: { ...okRun, flagged: 0 }, lastOk: { at: okRun.at, lots: 601, flagged: 0 } });
+
   const store = { publicationScanIgnored: { 5614488: true }, publicationScanStickyErrors: sticky, pubScanTrustedReviewer: q.get('trusted') !== '0' };
+  // The empty and never-run states show the tab's own empty state, without this machine's sticky row.
+  if (liveQ === 'never' || liveQ === 'empty') store.publicationScanStickyErrors = {};
+  // fetchfail: the last good result, kept from yesterday.
+  if (liveQ === 'fetchfail') {
+    const old = structuredClone(liveResults);
+    old.lastRun = { ...okRun, at: iso(now - 20 * H) }; old.lastOk = { at: old.lastRun.at, lots: 597, flagged: liveRows.length };
+    store.pubScanLiveResults = { data: old, fetchedAt: now - 20 * H };
+  }
+  try { sessionStorage.removeItem('extPubscanLiveFixed'); } catch (e) { /* private mode */ }
   if (q.get('state') === 'skipped') store.pubScanSkips = { scanId: scan.scannedAt, keys: { '5614410|kompostion': true } };
   const storage = {
     get: async keys => Object.fromEntries([].concat(keys).filter(k => k in store).map(k => [k, structuredClone(store[k])])),
@@ -94,6 +142,25 @@
       gold_weight: 14, desc_short_10k: 3, img_le3_10k: 9, desc_short_3k: 21, img_le3_3k: 34, artist_title: 4, kw_missing: 37,
       split_compound: 6, compound_hyphen: 2, split_generic: 11 },
       pairs: [{ pair: 'silver kedja', candidate: 'silverkedja', items: 4 }, { pair: 'guld ring', candidate: 'guldring', items: 3 }, { pair: 'mässing ljusstake', candidate: 'mässingljusstake', items: 1 }] } };
+    if (msg.path === '/published-scan/results') {
+      return liveQ === 'fetchfail' ? { success: false, error: 'Spellcheck backend timeout (15s)' } : { success: true, data: structuredClone(liveResults) };
+    }
+    if (msg.path === '/published-scan/run') {
+      if (q.get('state') === 'liverun') return new Promise(() => {}); // stays busy, for the screenshot
+      await new Promise(res => setTimeout(res, 400));
+      const id = msg.body?.item_id;
+      if (id) {
+        const row = liveResults.rows.find(r => r.item_id === id);
+        if (row) row.last_seen = new Date().toISOString();
+        // 5611002 was fixed on the edit page, but the public API still shows the
+        // old text: the row stays in the Worker's list (the card hides it).
+        if (id !== 5611002) liveResults.rows = liveResults.rows.filter(r => r.item_id !== id);
+      } else {
+        liveResults.lastRun = { ...okRun, at: new Date().toISOString(), flagged: liveResults.rows.length };
+        liveResults.lastOk = { at: liveResults.lastRun.at, lots: 601, flagged: liveResults.rows.length };
+      }
+      return { success: true, data: { ok: true, run: liveResults.lastRun } };
+    }
     // ?save=fail|rejected: "Ordet är rätt" that the Worker did not take.
     if (msg.path === '/whitelist') return q.get('save') === 'fail' ? { success: false, error: 'offline' }
       : { success: true, data: { status: q.get('save') === 'rejected' ? 'rejected' : 'pending' } };
@@ -102,21 +169,25 @@
   const card = createPubscanCard(document.getElementById('card'), {
     storage, send, employee: () => 'Förhandsvisning', openWordlist: () => {}, runScan: () => {}, updateNav: () => {},
   });
-  // Preview states for screenshots: ?tab=photo|done|ignored|spelling, ?state=menu|photo|confirm|saved|return|progress|empty|loading|skipped, ?trusted=0, ?level=1–5,
-  // ?save=fail|rejected (with state=saved: the line under the word card)
+  // Preview states for screenshots: ?tab=photo|done|published|ignored, ?state=menu|photo|confirm|saved|return|progress|empty|loading|skipped|liverun, ?trusted=0, ?level=1–5,
+  // ?save=fail|rejected (with state=saved: the line under the word card), ?live=fail|never|empty|fetchfail, ?day=monday
   const state = q.get('state');
   if (state === 'loading') card.loading('Kontrollerar 12 av 62…');
   else if (state === 'empty') {
     const clean = structuredClone(scan);
     for (const it of Object.values(clean.items)) { it.issues = it.issues.filter(i => i.level === 'info'); it.error = null; it.scanned = true; }
     store.publicationScanStickyErrors = {};
+    // Only a lot that is not urgent is out with errors: the finish line shows, with a pointer to its tab.
+    liveResults.rows = liveResults.rows.filter(r => r.item_id === 5615702);
     await card.render(clean);
   } else {
-    // state=return: back from the edit page with two items to recheck, one of
-    // them only in the published-with-errors list (both come back fixed).
+    // state=return: back from the edit page with three items to recheck: a queue
+    // item, a sticky published row (fixed here; the Worker still lists it, so the
+    // card hides it for the session) and a Worker-only row (the Worker's item run
+    // no longer finds it). All three fold away.
     if (state === 'return') {
       sessionStorage.setItem('extPubscanPendingRecheck', JSON.stringify([
-        { itemId: 5611002, at: Date.now() }, { itemId: 5614421, at: Date.now() }]));
+        { itemId: 5611002, at: Date.now() }, { itemId: 5614421, at: Date.now() }, { itemId: 5615627, at: Date.now() }]));
       // Which rows folded away (for a headless --dump-dom check).
       const seen = new Set();
       new MutationObserver(() => document.querySelectorAll('.ext-pk-row--leaving').forEach(r => {
@@ -130,6 +201,7 @@
     if (state === 'photo') click('[data-action="photo-help"]');
     if (state === 'stats') { const d = document.querySelector('.ext-pk-stats'); d?.setAttribute('open', ''); d?.scrollIntoView(); }
     if (state === 'tips') click('[data-action="toggle-tips"]');
+    if (state === 'liverun') { card.showTab('published'); click('[data-action="live-run"]'); }
     if (state === 'confirm' || state === 'saved') { click('.ext-pk-row:nth-child(4) [data-action="correct"]'); document.querySelector('.ext-pk-row:nth-child(4)')?.scrollIntoView(); }
     if (state === 'saved') click('[data-action="confirm-yes"]');
     // state=progress: a scan tick and a redraw keep the list and the focused control.

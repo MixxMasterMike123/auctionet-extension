@@ -390,3 +390,31 @@ A live-shaped simulation of 55 items (2 spelling errors, 1 gold item without wei
 **Not verified offline:**
 - Acceptance criteria 2 (red ≤ 25 on the live 62-item queue) and 4 (recheck after saving on Auctionet) need a real scan and a real edit. The scan result logs `ruleCounts`, so criterion 2 can be read from the console after the first run.
 - On the 600-lot fixture: block 71, fix 143, info 222, clean 164. Every red item is ≥ 3 000 kr with fewer than 6 images.
+
+**Publicerade med fel, checked by the Worker (same day).** The sticky list only knew the items this machine saw being published with red spelling. A Worker job now checks every live lot of the house from Auctionet's public API, at 06:30 and 12:30, with the same spelling chain. This replaces the "Three tabs" and "Published items … rather than in a tab of their own" lines above.
+- **Tab:** Att åtgärda · Fotokö · Klara · **Publicerade med fel**, plus Ignorerade when it has items. The new tab always shows, so "Kontrollera publicerade nu" can always be reached. Its count is red while it holds anything. It shows "–", never "0", until the latest run has gone through and checked every lot.
+- **Rows:** the Worker's rows (`GET /published-scan/results`) merged with the sticky published rows, one per item.
+  - The sticky entry's issues win: they come from the admin edit page and are rechecked on return. The Worker adds `ends_at`, `published_at`, `bid_count` and `url`.
+  - A Worker-only row edits at `/admin/sas/items/<id>/edit`. Its title links to the public listing.
+  - Sorted by the soonest end, then by value. A lot that has ended meanwhile, and an ignored item, are not shown.
+  - Each row is the usual row, with the red word cards, plus one line: "Publicerad 11 dec · slutar om 2 d 4 h · 3 bud" ("i dag" for today, "inga bud" for none). The end time is amber within 24 h.
+- **Priority:** a published row that ends within 24 h, or is worth ≥ 3 000 kr, also comes first in Att åtgärda's "Måste rättas". The rest are only in the new tab. A sticky row without an end time qualifies by value only.
+  - Those urgent rows count in the Att åtgärda tab, in "Måste rättas" and in the red nav count. Published rows stay out of the readiness bar.
+  - When the queue is clear but the new tab is not, the finish line adds: "2 publicerade föremål har fel – de finns under ”Publicerade med fel”."
+- **Above the list:** "Kontrollera publicerade nu" (`POST /published-scan/run`, busy as "Kontrollerar publicerade…", then the results reload) and a status line.
+  - "Senast kontrollerad i dag 12:31 · 601 föremål". It adds "· N kunde inte kontrolleras" when the run could not check every lot.
+  - "Senaste kontrollen misslyckades … – visar resultatet från …", or "Inte kontrollerat än."
+  - A failed fetch shows the last good result kept in `pubScanLiveResults`, behind "Kunde inte hämta det senaste resultatet."
+  - 409, 429 and an unreported 502 get one plain line under the status.
+  - With rows, a quiet note: "En stavningsrättelse är ingen väsentlig ändring – den behöver normalt inte skickas till budgivarna."
+  - Only after a successful run that checked every lot: "Inga fel hittades bland de publicerade föremålen".
+- **Recheck on return:** a Worker row also gets `POST /published-scan/run { item_id }` (in parallel with the local recheck), then the results reload. The row leaves when the Worker no longer finds the error.
+  - When the local sticky recheck says "fixed" but the Worker still lists the row (the public API can lag), the row is hidden for the session. `sessionStorage.extPubscanLiveFixed` maps item → fixedAt. The row only comes back if a later check (a newer `last_seen`) still finds the error.
+- **Edit page:** links from a published row carry `live=1`. The helper bar then shows the same note as a quiet second line. `live` is stripped with the other params. The note is styled with CSSOM in `pubfix-assist.js`.
+- **Mondays:** when `weekend` is set (within 36 h of its end) and something was found, the header shows: "Helgen: 3 publicerade föremål med fel hittades (1 redan rättat)." It reads "(inget rättat än)" at 0 and "(alla rättade)" when all are fixed.
+- **Statistics (trusted reviewers):**
+  - A first row "Publicerade med fel, senaste 7 dagar": "N föremål (X rättade)", Aktiv.
+  - A weekly column "Publicerade med fel": "found / fixed rättade", matched on the week id, with a total.
+  - A fix counts only when a later scan no longer finds the error (the Worker's rule).
+- **Timeouts:** `spellcheckFetch` gives `/published-scan/run` 300 s. A tab left open reloads the results on return after 10 minutes.
+- **Preview:** `?tab=published` with `?live=fail|never|empty|fetchfail`, `?day=monday` and `?state=liverun`. `?state=return` now also folds a sticky row the Worker still lists and a Worker-only row.

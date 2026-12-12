@@ -543,6 +543,8 @@ async function outletApiFetch(method, path, body = null) {
 // is several MB and gets longer). A timeout throws like any other failure.
 const SPELLCHECK_TIMEOUT_MS = 15000;
 const SPELLCHECK_DICT_TIMEOUT_MS = 60000;
+// POST /published-scan/run checks every live lot before it answers (minutes).
+const SPELLCHECK_RUN_TIMEOUT_MS = 300000;
 
 async function spellcheckFetch(method, path, body = null) {
   const { spellcheckWorkerUrl, spellcheckWorkerToken } =
@@ -552,7 +554,9 @@ async function spellcheckFetch(method, path, body = null) {
   }
 
   const url = `${spellcheckWorkerUrl.replace(/\/$/, '')}${path}`;
-  const timeoutMs = String(path).startsWith('/dictionary') ? SPELLCHECK_DICT_TIMEOUT_MS : SPELLCHECK_TIMEOUT_MS;
+  const p = String(path);
+  const timeoutMs = p.startsWith('/dictionary') ? SPELLCHECK_DICT_TIMEOUT_MS
+    : p.startsWith('/published-scan/run') ? SPELLCHECK_RUN_TIMEOUT_MS : SPELLCHECK_TIMEOUT_MS;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   const fetchOpts = { method, headers: { 'Content-Type': 'application/json' }, signal: controller.signal };
