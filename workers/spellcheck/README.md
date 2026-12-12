@@ -165,3 +165,29 @@ current version, or a control word comes out wrong under the extension's own
 `dict_versions.note` and shown in `GET /dictionary/version` → `last_failed`.
 The API caps every query at 10 000 results; houses with more history are also
 crawled per leaf category (≈98 % coverage for Stadsauktion).
+
+## Publiceringskontroll rule level (deployed 2026-12-12)
+
+The rules that stop an item from being "Klar" are switched on in levels. The level is one shared setting, and every machine reads it from `GET /config` when the card loads. There is no release and no rescan.
+
+| Level | Stops "Klar" | Move on when |
+|---|---|---|
+| 1 | Red spelling errors, published items with errors | 3–4 weeks with the list cleared daily, and spelling false alarms below 20 % |
+| 2 | + gold without weight | The valuers have agreed the weight rule |
+| 3 | + short description from 10 000 kr | A written description standard is agreed |
+| 4 | + 3 photos or fewer from 10 000 kr | The photo routine and capacity are in place |
+| 5 | The thresholds drop to 3 000 kr | The earlier levels run without friction |
+
+To raise or lower it, you need the admin token in the gitignored `.admin-token` file:
+
+```bash
+curl -s -X POST https://auctionet-spellcheck.micke-016.workers.dev/config \
+  -H "Authorization: Bearer $(cat workers/spellcheck/.admin-token)" \
+  -H 'content-type: application/json' -d '{"ruleLevel":2}'
+```
+
+Rules that are not active yet still show as a quiet "ⓘ N tips" on the row. They are also measured: each queue item is reported once to `POST /pub/seen` with the rules it would trigger at the full standard, plus group tags (`seg_all`, `seg_gold`, `seg_3k`, `seg_10k`).
+
+`GET /pub/rules?days=30` returns the counts. Trusted reviewers see them under "Regelnivå och statistik", for example "Guld utan vikt: 14 av 61 guldföremål (23 %)". Those are the numbers to bring to the valuers before raising the level.
+
+The tables are `pub_config` and `pub_rule_seen`, defined in `schema-pub.sql`.

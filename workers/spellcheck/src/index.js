@@ -20,6 +20,7 @@
 // secret (see README "Authentication & rollout").
 
 import { discover, crawl, compile, serveDictionary } from './dictionary.js';
+import { postEvents, getSummary, getSuppressions, postSuppression, deleteSuppression, getConfig, postConfig, postSeen, getRuleStats } from './pub.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -297,6 +298,15 @@ export default {
       }
     }
 
+    // Raising the Publiceringskontroll rule level is a policy decision: admin token only.
+    if (path === '/config' && request.method === 'POST') {
+      const admin = env.DICT_ADMIN_TOKEN || '';
+      if (!admin || request.headers.get('authorization') !== `Bearer ${admin}`) return err('unauthorized', 401);
+      let b = {};
+      try { b = await request.json(); } catch { /* empty body */ }
+      return await postConfig(db, b, json, err);
+    }
+
     // Auth: enforced only when the secret is configured (safe rollout).
     const authed = !!token && request.headers.get('authorization') === `Bearer ${token}`;
     if (token && !authed) return err('unauthorized', 401);
@@ -346,6 +356,20 @@ export default {
         if (request.method === 'POST') return await postWhitelist(db, body);
       } else if (path === '/whitelist/status') {
         if (request.method === 'POST') return await setWhitelistStatus(db, body);
+      } else if (path === '/config') {
+        if (request.method === 'GET') return await getConfig(db, json);
+      } else if (path === '/pub/seen') {
+        if (request.method === 'POST') return await postSeen(db, body, json, err);
+      } else if (path === '/pub/rules') {
+        if (request.method === 'GET') return await getRuleStats(db, url, json);
+      } else if (path === '/pub/events') {
+        if (request.method === 'POST') return await postEvents(db, body, json, err);
+      } else if (path === '/pub/summary') {
+        if (request.method === 'GET') return await getSummary(db, url, json);
+      } else if (path === '/pub/suppress') {
+        if (request.method === 'GET') return await getSuppressions(db, json);
+        if (request.method === 'POST') return await postSuppression(db, body, json, err);
+        if (request.method === 'DELETE') return await deleteSuppression(db, url, json, err);
       } else {
         return err('not found', 404);
       }
