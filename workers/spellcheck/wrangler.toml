@@ -1,6 +1,8 @@
 name = "auctionet-spellcheck"
 main = "src/index.js"
 compatibility_date = "2026-06-01"
+# Micke@stadsauktionsundsvall.se — pinned so a different wrangler login can't deploy elsewhere.
+account_id = "0166298082f7490c580488da481ecc09"
 
 # D1 binding. Created 2026-06-23 in region EEUR.
 [[d1_databases]]
@@ -14,3 +16,16 @@ database_id = "3f685ea7-54df-4840-a0cc-f3bba1259016"
 # Optional: observability (free). Uncomment if you want request logs in the dashboard.
 # [observability]
 # enabled = true
+
+# Consensus dictionary (docs/consensus-dictionary/BUILD-SPEC.md §8)
+[[r2_buckets]]
+binding = "DICT"
+bucket_name = "auctionet-dictionary"
+
+# Hourly crawl, nightly compile (02:40 UTC), weekly house discovery (Mon 03:20 UTC).
+[triggers]
+crons = ["7 * * * *", "40 2 * * *", "20 3 * * 1"]
+
+# Workers Paid: crawl runs take ~2–3 min wall time; CPU is mostly tokenizing.
+[limits]
+cpu_ms = 120000

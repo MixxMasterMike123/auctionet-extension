@@ -19,6 +19,8 @@
 // callers. Rollout: distribute the token via the popup FIRST, then set the
 // secret (see README "Authentication & rollout").
 
+import { discover, crawl, compile, serveDictionary } from './dictionary.js';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
@@ -270,6 +272,31 @@ export default {
       );
     }
 
+    // Consensus dictionary — always public reads (BUILD-SPEC §8).
+    if ((path === '/dictionary' || path === '/dictionary/version') && request.method === 'GET') {
+      if (!env.DICT) return err('R2 binding "DICT" missing', 500);
+      return serveDictionary(env, path, CORS);
+    }
+    // Manual dictionary jobs — gated by their own secret, never open.
+    if (path === '/dictionary/admin' && request.method === 'POST') {
+      const admin = env.DICT_ADMIN_TOKEN || '';
+      if (!admin || request.headers.get('authorization') !== `Bearer ${admin}`) return err('unauthorized', 401);
+      let b = {};
+      try { b = await request.json(); } catch { /* empty body */ }
+      const lines = [];
+      const log = m => lines.push(m);
+      try {
+        let result;
+        if (b.job === 'discover') result = await discover(env, log);
+        else if (b.job === 'crawl') result = await crawl(env, log, { pages: Math.min(Number(b.pages) || 20, 200) });
+        else if (b.job === 'compile') result = await compile(env, log, { force: b.force === true });
+        else return err('job must be discover | crawl | compile');
+        return json({ ok: true, result, log: lines });
+      } catch (e) {
+        return json({ ok: false, error: e.message, log: lines }, 500);
+      }
+    }
+
     // Auth: enforced only when the secret is configured (safe rollout).
     const authed = !!token && request.headers.get('authorization') === `Bearer ${token}`;
     if (token && !authed) return err('unauthorized', 401);
@@ -326,5 +353,12 @@ export default {
     } catch (e) {
       return err(`server error: ${e.message}`, 500);
     }
+  },
+
+  // Cron jobs (wrangler.toml [triggers]): hourly crawl, nightly compile, weekly discover.
+  async scheduled(event, env, ctx) {
+    const log = m => console.log(`[dictionary] ${m}`);
+    const job = event.cron === '40 2 * * *' ? compile : event.cron === '20 3 * * 1' ? discover : crawl;
+    ctx.waitUntil(job(env, log).catch(e => console.error(`[dictionary] ${event.cron} failed: ${e.message}`)));
   },
 };

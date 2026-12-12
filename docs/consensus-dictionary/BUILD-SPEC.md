@@ -147,7 +147,22 @@ Still to do in Phase 1:
   - `docs/consensus-dictionary/run-fixture.mjs`: acceptance replay;
   - `docs/consensus-dictionary/smoke-scanner.mjs`: scanner wiring with chrome.* and the network mocked.
 
-## 8. Phase 2 (Cloudflare), requirements recorded now
+## 8. Phase 2 (Cloudflare): as deployed 2026-12-12
+
+Deployed in `workers/spellcheck`, version `dd260759`, on the Stadsauktion account (now Workers Paid). Operations are documented in `workers/spellcheck/README.md`. What differs from the requirements below:
+
+- **Crawl unit:**
+  - Each house's newest 10 000 lots come in one pass (`category_id = 0`).
+  - Per-leaf-category rows (138 leaves) are added only when a house has more than the 10 000-result cap.
+  - Probe: leaf slicing reaches 133 016 / 135 885 Stadsauktion lots. Paintings and "European" exceed the cap, and the API ignores sort parameters, so only their newest 10 000 are reachable.
+- **House language** is detected at compile time from the house's own most frequent function word (`och` → sv; `og`/`und`/`and`/`ja`/`y`/`et` → fx). `dict_houses.lang_manual` overrides it.
+- **Publishing:** the v1 file was seeded as version 1, so compiled versions only publish once the crawl has caught up (the sanity check requires ≥ 90 % of v1's sv words).
+- **Extension:**
+  - The scanner checks `GET /dictionary/version` at most every 12 h (at scan start, no separate alarm).
+  - It stores a newer, valid download in `chrome.storage.local` and otherwise uses the bundled file.
+  - The dashboard meta line shows "ordlista vN".
+
+### Original Phase 2 requirements
 
 - **Plan:** Workers **Paid** is required. The free tier's limits (10 ms CPU, 50 subrequests per invocation, 100 k D1 rows written per day) rule out the crawl.
 - **Location:** inside the existing `auctionet-spellcheck` Worker and D1. Pin `account_id` in `wrangler.toml` and add `[triggers] crons` plus an R2 (or KV) binding.

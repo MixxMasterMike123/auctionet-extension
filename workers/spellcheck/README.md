@@ -132,3 +132,36 @@ node seed.mjs <url> --dry-run    # preview the ~146 words without posting
 
 Seeded words go straight to `status='active'`. Re-running is safe — it never
 clobbers a word a human already promoted or rejected via the review view.
+
+## Consensus dictionary (Phase 2, deployed 2026-12-12)
+
+The same Worker crawls the public Auctionet API and publishes the spellcheck
+dictionary the extension uses. Spec: `docs/consensus-dictionary/BUILD-SPEC.md` §8.
+
+| Cron (UTC) | Job | What |
+|---|---|---|
+| `7 * * * *` | crawl | 120 API pages (200 lots each) → `dict_items` (dedupe) + `dict_counts` (word × house) |
+| `40 2 * * *` | compile | `dict_counts` → JSON in R2 `dictionary/v{N}.json` + `dictionary/latest.json`, only if the sanity check passes |
+| `20 3 * * 1` | discover | houses from live listings → `dict_houses`, crawl rows; re-opens each house's newest-lots row (refresh) |
+
+Requires **Workers Paid** on the Stadsauktion account (CPU limit, subrequests, D1 write volume).
+Tables: `schema-dictionary.sql`. R2 bucket: `auctionet-dictionary` (binding `DICT`).
+
+Public: `GET /dictionary` (JSON, ETag `"vN"`), `GET /dictionary/version` (pointer + last failed compile + crawl progress).
+The extension checks the version at most every 12 h and falls back to its bundled copy.
+
+Manual runs (admin token in the gitignored `workers/spellcheck/.admin-token`, Worker secret `DICT_ADMIN_TOKEN`):
+
+```bash
+curl -X POST https://auctionet-spellcheck.micke-016.workers.dev/dictionary/admin \
+  -H "Authorization: Bearer $(cat .admin-token)" -H 'Content-Type: application/json' \
+  -d '{"job":"crawl","pages":20}'      # or {"job":"discover"} / {"job":"compile"} / {"job":"compile","force":true}
+```
+
+A compile is **not** published when the sv word count drops below 90 % of the
+current version, or a control word comes out wrong under the extension's own
+`isKnown` (known: slitage, diameter, komposition, remmare, passepartout,
+ädelstenar; not known: slitag, kompostion, diamater). The reason is logged in
+`dict_versions.note` and shown in `GET /dictionary/version` → `last_failed`.
+The API caps every query at 10 000 results; houses with more history are also
+crawled per leaf category (≈98 % coverage for Stadsauktion).

@@ -1154,7 +1154,7 @@
           <div>
             <span class="ext-pubscan__title">📋 Publiceringskontroll</span>
             <div class="ext-pubscan__meta">
-              Senast skannad: ${timeStr} (${relTime}) · ${data.totalItems} föremål granskade
+              Senast skannad: ${timeStr} (${relTime}) · ${data.totalItems} föremål granskade${data.dictVersion ? ` · ordlista v${data.dictVersion}` : ''}
             </div>
           </div>
           <div class="ext-pubscan__header-actions">

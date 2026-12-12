@@ -39,3 +39,17 @@ console.log(JSON.stringify(issues.filter(i => i.spellWords).map(i => ({ text: i.
 await __test.updateTierStats({ critical: [{ itemId: 123, issues }], warnings: [] }, new Set([123]));
 await __test.updateTierStats({ critical: [], warnings: [] }, new Set([123]));
 console.log(JSON.stringify(store.pubScanTierStats.weeks));
+
+// Dictionary update: Worker reports v2 → scanner downloads, stores and uses it.
+const v1 = JSON.parse(fs.readFileSync(path.join(root, 'data/consensus-dictionary-v1.json'), 'utf8'));
+const v2 = { ...v1, version: 2, sv: { ...v1.sv, kastmynt: [9, 5] } };
+globalThis.__spellcheckFetch = async (method, p) => (p === '/dictionary/version' ? { version: 2 } : p === '/dictionary' ? v2 : null);
+await __test.refreshConsensusDict();
+const d2 = await __test.loadConsensusDict();
+console.log('after update: dictionary v' + d2.version, '— kastmynt known:', d2.sv.has('kastmynt'));
+await __test.refreshConsensusDict(); // within 12 h → no second check
+const bad = { ...v2, version: 3, sv: { a: [1, 1] } };
+store.consensusDictCheckedAt = 0;
+globalThis.__spellcheckFetch = async (method, p) => (p === '/dictionary/version' ? { version: 3 } : bad);
+await __test.refreshConsensusDict();
+console.log('after bad v3 download: still v' + (await __test.loadConsensusDict()).version);

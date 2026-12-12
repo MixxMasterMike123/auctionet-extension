@@ -77,16 +77,57 @@ async function loadMisspellingsMap() {
 let consensusDict = null;
 let consensusDictFailed = false;
 
+// Newer dictionaries are compiled nightly by the spellcheck Worker
+// (GET /dictionary). A downloaded one is kept in chrome.storage.local and
+// preferred over the bundled file when its version is higher.
+const CONSENSUS_REMOTE_KEY = 'consensusDictRemote';     // { version, data }
+const CONSENSUS_CHECKED_KEY = 'consensusDictCheckedAt'; // ms timestamp
+const CONSENSUS_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const CONSENSUS_MIN_SV_WORDS = 10000; // refuse a suspiciously small download
+
+const looksValid = d => d && typeof d.version === 'number' && d.sv && typeof d.sv === 'object' &&
+  Object.keys(d.sv).length >= CONSENSUS_MIN_SV_WORDS;
+
 async function loadConsensusDict() {
   if (consensusDict || consensusDictFailed) return consensusDict;
   try {
     const resp = await fetch(chrome.runtime.getURL(CONSENSUS_DICT_PATH));
-    consensusDict = buildDictionary(await resp.json());
+    let json = await resp.json();
+    try {
+      const remote = (await chrome.storage.local.get(CONSENSUS_REMOTE_KEY))[CONSENSUS_REMOTE_KEY];
+      if (looksValid(remote?.data) && remote.data.version > (json.version || 0)) json = remote.data;
+    } catch (e) { /* no stored download — bundled file */ }
+    consensusDict = buildDictionary(json);
   } catch (e) {
     consensusDictFailed = true;
     console.warn('[PubScanBG] Consensus dictionary failed to load — using legacy spellcheck:', e.message);
   }
   return consensusDict;
+}
+
+// At most every 12 h: ask the Worker for its latest version and download it if
+// newer. Any failure keeps the current dictionary (never "no dictionary").
+async function refreshConsensusDict() {
+  const scFetch = globalThis.__spellcheckFetch;
+  if (!scFetch) return;
+  try {
+    const stored = await chrome.storage.local.get(CONSENSUS_CHECKED_KEY);
+    if (Date.now() - (stored[CONSENSUS_CHECKED_KEY] || 0) < CONSENSUS_CHECK_INTERVAL_MS) return;
+    await chrome.storage.local.set({ [CONSENSUS_CHECKED_KEY]: Date.now() });
+    const current = (await loadConsensusDict())?.version || 0;
+    const latest = await scFetch('GET', '/dictionary/version');
+    if (!latest || !(latest.version > current)) return;
+    const data = await scFetch('GET', '/dictionary');
+    if (!looksValid(data) || data.version !== latest.version) {
+      console.warn('[PubScanBG] Downloaded dictionary rejected (invalid or version mismatch)');
+      return;
+    }
+    await chrome.storage.local.set({ [CONSENSUS_REMOTE_KEY]: { version: data.version, data } });
+    consensusDict = null; // reload on next use
+    console.info(`[PubScanBG] Consensus dictionary updated v${current} → v${data.version}`);
+  } catch (e) {
+    console.warn('[PubScanBG] Dictionary update check failed:', e.message);
+  }
 }
 
 // ─── Offscreen document management ──────────────────────────────────
@@ -785,6 +826,7 @@ export async function runBackgroundPublicationScan() {
     // confirmed seconds ago (✓) is honored on this very scan, not 30 min later.
     const dictMap = await loadMisspellingsMap();
     await loadLearnedWhitelist(true);
+    await refreshConsensusDict();
 
     reportProgress('Hämtar publiceringslista...');
 
@@ -920,6 +962,7 @@ export async function runBackgroundPublicationScan() {
     const result = {
       _version: 7, // bumped: issues now carry structured spellWords for the learned whitelist
       scannedAt: new Date().toISOString(),
+      dictVersion: consensusDict?.version || null,
       sharedBackend: getSharedBackendStatus(), // ok | unconfigured | error: <msg> | unknown
       totalItems,
       critical,
@@ -1202,4 +1245,4 @@ export async function recheckStickyErrors() {
 
 export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_TIER_STATS_KEY };
 // Test hooks (docs/consensus-dictionary/smoke-scanner.mjs).
-export const __test = { runPhase2Checks, updateTierStats, loadMisspellingsMap };
+export const __test = { runPhase2Checks, updateTierStats, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };
