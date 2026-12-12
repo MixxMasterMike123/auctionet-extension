@@ -23,6 +23,14 @@
     if (!isCorrectPage) {
       return;
     }
+
+    // Publiceringskontroll sent the reviewer here to fix a word (?pubfix=…).
+    // Independent of everything below, so a failure here never blocks the page.
+    if (new URLSearchParams(location.search).has('pubfix')) {
+      import(chrome.runtime.getURL('modules/pubfix-assist.js'))
+        .then(m => m.initPubfixAssist())
+        .catch(e => console.warn('[pubfix] assist failed:', e));
+    }
     
     // Dynamically import modules - UPDATED TO USE NEW MODULAR SYSTEM
     const { UIManager } = await import(chrome.runtime.getURL('modules/ui-manager.js'));

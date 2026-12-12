@@ -138,7 +138,7 @@ Still to do in Phase 1:
   - Curated hits are now ✓-able.
 - **Training data:**
   - ✓ on a grey word is possible only on machines with the popup setting *Granskare av Kontrollera-ord* (`pubScanTrustedReviewer`).
-  - It is sent as `confidence: 'different-word'`, so the word becomes `active` at once. Phase 2's compile treats active whitelist words as known.
+  - It is sent as `confidence: 'different-word'`, so the word becomes `active` at once. The extension treats active whitelist words as known (check chain step 2, applied at scan time). Phase 2's `compile()` does not fold the whitelist into the dictionary file; the effect for reviewers is the same. (Corrected 2026-12-12: an earlier version said compile did this.)
 - **Weekly accuracy** (`pubScanTierStats`, dashboard "📊 Träffsäkerhet per vecka"):
   - per tier: flagged, fixed (the word disappeared while the item was still in the queue and was not whitelisted), and confirmed (✓);
   - false share = confirmed ÷ (confirmed + fixed);

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rättningshjälp – förhandsvisning (syntetiska data)</title>
+<link rel="stylesheet" href="../../styles/tokens.css">
+<link rel="stylesheet" href="../../styles/components/pubfix-assist.css">
+<style>
+  /* Stand-in for Auctionet's edit page form. */
+  body { margin: 0; background: #f4f5f7; font: 13px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #333; }
+  .admin-top { height: 48px; background: #2b2f36; }
+  .view { max-width: 820px; margin: 24px auto; padding: 0 16px 120px; }
+  .preview-note { margin: 0 0 12px; font-size: 12px; color: #555b61; }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  input, textarea { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #ced4da; border-radius: 4px; font: inherit; }
+  textarea { min-height: 90px; }
+</style>
+</head>
+<body>
+<div class="admin-top"></div>
+<main class="view">
+  <p class="preview-note">Förhandsvisning med syntetiska data – inte ett riktigt föremål.</p>
+  <label for="item_title_sv">Titel</label>
+  <input id="item_title_sv" value="GOUACHE, Kompostion med figurer, signerad Lennart Jirlow.">
+  <label for="item_description_sv">Beskrivning</label>
+  <textarea id="item_description_sv">Motivyta 38 x 46 cm, ram 52 x 60 cm. Ett blad med mindre reva i maginalien.</textarea>
+  <label for="item_condition_sv">Kondition</label>
+  <textarea id="item_condition_sv">Oramad.</textarea>
+</main>
+<script type="module">
+  // ?state=swapped|missing|nosuggestion  (default: the word is found, suggestion offered)
+  const state = new URLSearchParams(location.search).get('state');
+  const params = {
+    missing: 'pubfix=5614410&hl=meed&to=med&field=title',
+    nosuggestion: 'pubfix=5614410&hl=maginalien&field=description&kind=check',
+  }[state] || 'pubfix=5614410&hl=kompostion&to=komposition&field=title';
+  history.replaceState(null, '', `${location.pathname}?${params}`);
+  const { initPubfixAssist } = await import('../../modules/pubfix-assist.js');
+  initPubfixAssist();
+  if (state === 'swapped') document.querySelector('[data-act="swap"]')?.click();
+</script>
+</body>
+</html>

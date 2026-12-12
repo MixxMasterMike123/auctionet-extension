@@ -27,22 +27,32 @@ globalThis.fetch = async (url, opts) => {
   throw new Error('unexpected fetch ' + url);
 };
 const { __test } = await import(path.join(root, 'publication-scanner-bg.js'));
+const { evaluateItem, isDone } = await import(path.join(root, 'modules/pubscan-rules.js'));
 const dictMap = await __test.loadMisspellingsMap();
-const editData = {
+const d = {
   editTitle: 'KASTMYNT, silver', artist: '',
   description: 'Kompostion, kopparrstick. Ett blad med mindre reva i maginalien. Diameter 4 cm.',
-  condition: 'Bruks- och åldersrelaterat slitage.', imageCount: 4, keywords: 'x', estimate: 4000,
+  condition: 'Bruks- och åldersrelaterat slitage.', imageCount: 4, estimate: 4000,
 };
-const issues = await __test.runPhase2Checks(editData, dictMap, 123);
-console.log(JSON.stringify(issues.filter(i => i.spellWords).map(i => ({ text: i.text, severity: i.severity, tier: i.tier, kinds: i.spellWords.map(w => w.word + ':' + w.kind) })), null, 1));
-// Stats: scan 1 flags, scan 2 the item was corrected.
-await __test.updateTierStats({ critical: [{ itemId: 123, issues }], warnings: [] }, new Set([123]));
-await __test.updateTierStats({ critical: [], warnings: [] }, new Set([123]));
-console.log(JSON.stringify(store.pubScanTierStats.weeks));
-
+const fields = [d.editTitle, d.description, d.condition];
+const spell = await __test.spellcheckItem(fields, d, dictMap, 123);
+const issues = evaluateItem(d, spell.issues);
+console.log(JSON.stringify(issues.map(i => ({ id: i.id, level: i.level, word: i.word, sugg: i.suggestion, ctx: i.context && `${i.context.field}: …${i.context.before}[${i.context.word}]${i.context.after}…` })), null, 1));
+console.log('done?', isDone(issues));
+// Fix detection: before had "kopparrstick" (red) + a whitelisted word; after only the whitelisted one gone too.
+const sent = [];
+globalThis.__spellcheckFetch = async (method, p, body) => { if (method === 'POST') sent.push(...body.events); return p === '/pub/suppress' ? [] : null; };
+const before = { _version: 8, items: { 123: { scanned: true, issues: [
+  { id: 'spell_stavfel', kind: 'spelling', level: 'block', word: 'kopparrstick' },
+  { id: 'img_min', kind: 'images', level: 'block' },
+  { id: 'desc_short', kind: 'description', level: 'info' } ] } } };
+const after = { items: { 123: { scanned: true, estimate: 4000, issues: [ { id: 'img_min', kind: 'images', level: 'block' } ] } } };
+await __test.logResolved(before, after);
+console.log('resolved events:', JSON.stringify(sent));
 // Dictionary update: Worker reports v2 → scanner downloads, stores and uses it.
 const v1 = JSON.parse(fs.readFileSync(path.join(root, 'data/consensus-dictionary-v1.json'), 'utf8'));
 const v2 = { ...v1, version: 2, sv: { ...v1.sv, kastmynt: [9, 5] } };
+store.consensusDictCheckedAt = 0;
 globalThis.__spellcheckFetch = async (method, p) => (p === '/dictionary/version' ? { version: 2 } : p === '/dictionary' ? v2 : null);
 await __test.refreshConsensusDict();
 const d2 = await __test.loadConsensusDict();

@@ -9,6 +9,7 @@
 
 import { classifyFlag } from './modules/spellcheck-confidence.js';
 import { buildDictionary, checkText } from './modules/consensus-spellcheck.js';
+import { evaluateItem, spellIssue, resolvedIssues, isPhotoIssue, measureTags } from './modules/pubscan-rules.js';
 // Static import — dynamic import() is disallowed in ServiceWorkerGlobalScope,
 // and this module-type service worker supports static imports fine.
 import { SwedishSpellChecker } from './modules/swedish-spellchecker.js';
@@ -25,8 +26,8 @@ const PUB_SCAN_CACHE_KEY = 'publicationScanResults';
 const PUB_SCAN_PROGRESS_KEY = 'publicationScanProgress';
 const PUB_SCAN_SPELL_CACHE_KEY = 'pubScanSpellCache_v2';
 const PUB_SCAN_SPELL_VERSION_KEY = 'pubScanSpellVersion';
-const PUB_SCAN_SPELL_VERSION = 9; // Bumped: consensus-dictionary spellcheck (cache now holds raw confirmer words, not verdicts)
-const PUB_SCAN_TIER_STATS_KEY = 'pubScanTierStats';
+const PUB_SCAN_SPELL_VERSION = 10; // Bumped: item records + block/fix/info levels (clears v7-shaped sticky entries too)
+const PUB_SCAN_RESULT_VERSION = 8; // item-centric model (UI redesign spec §5.1)
 const CONSENSUS_DICT_PATH = 'data/consensus-dictionary-v1.json';
 const PUB_SCAN_STICKY_KEY = 'publicationScanStickyErrors';
 const STICKY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -238,97 +239,61 @@ async function parseEditPageFields(html) {
   return sendParseRequest('parse-edit-page', html);
 }
 
-// ─── Quality checks ─────────────────────────────────────────────────
+// ─── Item scan (rules live in modules/pubscan-rules.js) ─────────────
 
-function runPhase1Checks(item) {
-  const issues = [];
-  if (!item.hasImage) {
-    issues.push({ text: '0 bilder (saknar primärbild)', severity: 'critical' });
+// Fetch one item's show + edit page and evaluate every rule. Returns the
+// item-centric record the dashboard renders (UI redesign spec §5.1).
+async function scanItemDeep(listItem, dictMap) {
+  const record = {
+    itemId: listItem.itemId,
+    title: listItem.title,
+    editUrl: listItem.editUrl || null,
+    showUrl: listItem.editUrl ? listItem.editUrl.replace(/\/edit$/, '') : null,
+    estimate: 0, imageCount: null, category: '', hasKeywords: null,
+    issues: [], scanned: false, error: null,
+  };
+  if (!listItem.editUrl) {
+    record.error = 'Saknar redigera-länk';
+    return record;
   }
-  if (!item.title || !item.title.trim()) {
-    issues.push({ text: 'Saknar titel', severity: 'warning' });
-  } else if (item.title.replace(/^\d+\.\s*/, '').length < PUB_SCAN_MIN_TITLE_LENGTH) {
-    issues.push({ text: 'Kort titel (< 15 tecken)', severity: 'warning' });
+  try {
+    const [showHtml, editHtml] = await Promise.all([fetchPageHtml(record.showUrl), fetchPageHtml(listItem.editUrl)]);
+    const showData = await parseShowPageForScan(showHtml);
+    const editFields = await parseEditPageFields(editHtml);
+    const d = {
+      title: listItem.title, editTitle: editFields.editTitle, artist: editFields.artist,
+      imageCount: showData.imageCount, description: showData.description, condition: showData.condition,
+      estimate: editFields.estimate || 0, category: editFields.category || '',
+    };
+    const fields = [d.editTitle || d.title, d.description, d.condition];
+    const spell = await spellcheckItem(fields, d, dictMap, listItem.itemId);
+    Object.assign(record, {
+      title: d.editTitle || listItem.title,
+      estimate: d.estimate, imageCount: d.imageCount, category: d.category,
+      hasKeywords: editFields.keywords !== undefined ? editFields.keywords !== '' : null,
+      issues: evaluateItem(d, spell.issues),
+      scanned: true,
+    });
+    // A failed confirmer is never shown as "no spelling errors" (spec §4.4).
+    if (!spell.ok) {
+      record.issues.push({ id: 'spell_unchecked', kind: 'spelling', level: 'fix', text: 'Stavningen kunde inte kontrolleras – försöker igen' });
+    }
+  } catch (e) {
+    console.error(`[PubScanBG] Failed to scan item ${listItem.itemId}:`, e);
+    record.error = 'Kunde inte kontrolleras';
+    if (!listItem.hasImage) record.issues.push({ id: 'img_none', kind: 'images', level: 'block', text: 'Inga bilder' });
   }
-  return issues;
+  return record;
 }
 
-async function runPhase2Checks(editData, dictMap, itemId) {
-  const issues = [];
-
-  // Image checks
-  if (editData.imageCount === 0) {
-    issues.push({ text: '0 bilder', severity: 'critical' });
-  } else if (editData.imageCount === 1) {
-    issues.push({ text: '1 bild', severity: 'critical' });
-  } else if (editData.imageCount === 2) {
-    issues.push({ text: '2 bilder', severity: 'critical' });
-  }
-
-  // Artist name in title
-  if (editData.editTitle) {
-    const capsMatch = editData.editTitle.match(/^([A-ZÅÄÖÜ][A-ZÅÄÖÜ\s,-]+?)\.\s+/);
-    if (capsMatch) {
-      const capsName = capsMatch[1].trim();
-      const nameWords = capsName.split(/[\s,]+/).filter(w => w.length >= 2);
-      if (nameWords.length >= 2 && nameWords.every(w => /^[A-ZÅÄÖÜ-]+$/.test(w))) {
-        issues.push({ text: `Konstnärsnamn i titel ("${capsName}") — flytta till konstnärsfält`, severity: 'critical' });
-      }
-    }
-  }
-
-  // Description checks
-  if (!editData.description) {
-    issues.push({ text: 'Saknar beskrivning', severity: 'warning' });
-  } else if (editData.description.length < PUB_SCAN_MIN_DESC_LENGTH) {
-    issues.push({ text: 'Kort beskrivning (< 40 tecken)', severity: 'warning' });
-  }
-
-  // Condition checks
-  if (!editData.condition) {
-    issues.push({ text: 'Saknar kondition', severity: 'warning' });
-  } else {
-    const condLower = editData.condition.toLowerCase();
-    if (/^bruksslitage\.?\s*$/i.test(editData.condition.trim())) {
-      issues.push({ text: 'Endast "bruksslitage" — specificera typ av slitage', severity: 'warning' });
-    } else if (PUB_SCAN_VAGUE_CONDITION_TERMS.some(term => condLower.includes(term))) {
-      const matched = PUB_SCAN_VAGUE_CONDITION_TERMS.find(term => condLower.includes(term));
-      if (editData.condition.length < 40) {
-        issues.push({ text: `Vag kondition ("${matched}")`, severity: 'warning' });
-      } else {
-        issues.push({ text: `"${matched}" i kondition — överväg att specificera`, severity: 'warning' });
-      }
-    } else if (editData.condition.length < PUB_SCAN_MIN_CONDITION_LENGTH) {
-      issues.push({ text: 'Kort kondition (< 15 tecken)', severity: 'warning' });
-    }
-  }
-
-  // Spellcheck. Primary: consensus dictionary + confirmer (two tiers, red
-  // "Stavfel" and grey "Kontrollera"). Fallback if the dictionary is missing:
-  // the legacy LanguageTool/Haiku + filters pipeline below.
-  const combinedText = [editData.editTitle || editData.title, editData.description, editData.condition].filter(Boolean).join(' ');
-  const consensus = await consensusSpellcheck([editData.editTitle || editData.title, editData.description, editData.condition], editData.artist, itemId, dictMap);
-  if (consensus) {
-    issues.push(...spellIssuesFromFlags(consensus.flags));
-  } else {
-    issues.push(...await legacySpellIssues(combinedText, editData, dictMap, itemId));
-  }
-
-  // Repeated measurement units
-  const descText = editData.description || '';
-  const descLines = descText.replace(/<[^>]*>/g, '').split(/\n/);
-  for (const line of descLines) {
-    const unitMatches = line.match(/\d+([.,]\d+)?\s*(cm|mm)\b/gi);
-    if (unitMatches && unitMatches.length >= 3) {
-      const units = unitMatches.map(m => m.match(/(cm|mm)/i)?.[1]?.toLowerCase());
-      if (units.every(u => u === units[0])) {
-        issues.push({ text: `Måttenhet upprepas — skriv "${units[0]}" bara efter sista måttet`, severity: 'warning' });
-        break;
-      }
-    }
-  }
-
-  return issues;
+// Spelling for one item → { issues, ok }. Consensus chain first, legacy
+// pipeline if the dictionary is unavailable.
+async function spellcheckItem(fields, d, dictMap, itemId) {
+  const consensus = await consensusSpellcheck(fields, d.artist, itemId, dictMap);
+  if (consensus) return { issues: consensus.flags.map(f => spellIssue(f, fields)), ok: consensus.ok };
+  const combined = fields.filter(Boolean).join(' ');
+  const legacy = await legacySpellIssues(combined, { artist: d.artist }, dictMap, itemId);
+  return { issues: legacy.map(f => spellIssue(f, fields)), ok: true };
 }
 
 // ─── Consensus spellcheck ───────────────────────────────────────────
@@ -382,38 +347,9 @@ async function getConfirmerWords(itemId, text) {
   return result;
 }
 
-// Flags → scan issues: red "Stavfel" (spelling + formatting) and grey
-// "Kontrollera" (check). spellWords carry kind/tier for the dashboard chips.
-function spellIssuesFromFlags(flags) {
-  const toWord = f => ({
-    word: f.word,
-    correction: f.correction || '',
-    confidence: classifyFlag(f.word, f.correction || ''),
-    curated: !!f.curated,
-    kind: f.kind,
-  });
-  const red = flags.filter(f => f.kind !== 'check');
-  const grey = flags.filter(f => f.kind === 'check');
-  const issues = [];
-  if (red.length) {
-    issues.push({
-      text: `Stavfel: ${red.map(f => `"${f.word}" → "${f.correction || ''}"`).join(', ')}`,
-      severity: 'critical', tier: 'spelling', spellWords: red.map(toWord),
-    });
-  }
-  if (grey.length) {
-    issues.push({
-      text: `Kontrollera: ${grey.map(f => `"${f.word}"`).join(', ')}`,
-      severity: 'info', tier: 'check', spellWords: grey.map(toWord),
-    });
-  }
-  return issues;
-}
-
 // ─── Legacy spellcheck (fallback when the consensus dictionary is missing) ──
 
 async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
-  const issues = [];
   let spellingErrors;
   if (itemId) {
     const cached = await getCachedSpellcheck(itemId, combinedText);
@@ -443,21 +379,8 @@ async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
   // raw AI/dictionary findings, but a word whitelisted AFTER it was
   // cached must still be suppressed. So filter here on every path, cache or not.
   spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editData.artist);
-  if (spellingErrors.length > 0) {
-    const corrections = spellingErrors.map(e => `"${e.word}" → "${e.correction}"`).join(', ');
-    // Carry the structured pairs through so the dashboard's ✕ (Ignorera) can
-    // record the flagged word(s) as correct. Tag each with a confidence so the
-    // whitelist write knows whether to instant-promote (different-word false
-    // positive) or require N independent dismissals (plausible near-edit typo).
-    const spellWords = spellingErrors.map(e => ({
-      word: e.word,
-      correction: e.correction,
-      confidence: classifyFlag(e.word, e.correction), // 'different-word' | 'near-edit'
-      curated: isCuratedFlag(e.word, dictMap)
-    }));
-    issues.push({ text: `Stavfel: ${corrections}`, severity: 'critical', tier: 'spelling', spellWords });
-  }
-  return issues;
+  // Shape matches consensus flags so spellIssue() renders both alike.
+  return spellingErrors.map(e => ({ word: e.word, correction: e.correction, kind: 'spelling', curated: isCuratedFlag(e.word, dictMap) }));
 }
 
 // ─── Spellcheck cache ───────────────────────────────────────────────
@@ -861,124 +784,43 @@ export async function runBackgroundPublicationScan() {
 
     const totalItems = allItems.length;
     if (totalItems === 0) {
-      const result = { _version: 7, scannedAt: new Date().toISOString(), sharedBackend: getSharedBackendStatus(), totalItems: 0, critical: [], warnings: [], passed: 0 };
+      const result = { _version: PUB_SCAN_RESULT_VERSION, scannedAt: new Date().toISOString(), dictVersion: consensusDict?.version || null, sharedBackend: getSharedBackendStatus(), totalItems: 0, items: {}, order: [] };
       await chrome.storage.local.set({ [PUB_SCAN_CACHE_KEY]: result });
       clearProgress();
       return result;
     }
 
-    // Phase 1: surface checks
-    allItems.forEach(item => { item.phase1Issues = runPhase1Checks(item); });
+    const previous = (await chrome.storage.local.get(PUB_SCAN_CACHE_KEY))[PUB_SCAN_CACHE_KEY];
 
-    // Phase 2: deep scan (show + edit page + spellcheck)
+    // Deep scan: show + edit page, rules and spelling, a few items at a time.
+    const records = [];
     let scanned = 0;
     for (let i = 0; i < allItems.length; i += PUB_SCAN_BATCH_SIZE) {
       const batch = allItems.slice(i, i + PUB_SCAN_BATCH_SIZE);
-      await Promise.all(batch.map(async (item) => {
-        if (!item.editUrl) {
-          item.phase2Issues = [{ text: 'Saknar redigera-länk', severity: 'warning' }];
-          return;
-        }
-        try {
-          const showUrl = item.editUrl.replace(/\/edit$/, '');
-          const [showHtml, editHtml] = await Promise.all([
-            fetchPageHtml(showUrl),
-            fetchPageHtml(item.editUrl)
-          ]);
-          const showData = await parseShowPageForScan(showHtml);
-          const editFields = await parseEditPageFields(editHtml);
-          const editData = {
-            title: item.title, editTitle: editFields.editTitle, artist: editFields.artist,
-            imageCount: showData.imageCount, description: showData.description,
-            condition: showData.condition, keywords: editFields.keywords,
-            estimate: editFields.estimate
-          };
-          item.showUrl = showUrl;
-          item.editData = editData;
-          item.phase2Issues = await runPhase2Checks(editData, dictMap, item.itemId);
-        } catch (e) {
-          console.error(`[PubScanBG] Failed to scan item ${item.itemId}:`, e);
-          item.phase2Issues = [{ text: 'Kunde inte skannas', severity: 'warning' }];
-        }
-      }));
+      records.push(...await Promise.all(batch.map(item => scanItemDeep(item, dictMap))));
       scanned += batch.length;
-      reportProgress(`Skannar ${Math.min(scanned, totalItems)}/${totalItems}...`);
+      reportProgress(`Kontrollerar ${Math.min(scanned, totalItems)} av ${totalItems}…`);
     }
 
-    // Build final results
-    const critical = [];
-    const warnings = [];
-    let passed = 0;
-    let missingKeywords = 0;
-    let highValueWithIssues = 0;
-    const passedIds = [];
-    const keywordMap = {};
-    const estimateMap = {};
-
-    allItems.forEach(item => {
-      let hasKeywords = null;
-      if (item.editData && item.editData.keywords !== undefined) {
-        hasKeywords = item.editData.keywords !== '';
-      }
-      if (hasKeywords === false) missingKeywords++;
-      if (hasKeywords !== null) keywordMap[item.itemId] = hasKeywords;
-
-      let estimate = 0;
-      if (item.editData && item.editData.estimate !== undefined) {
-        estimate = item.editData.estimate || 0;
-      }
-      if (estimate > 0) estimateMap[item.itemId] = estimate;
-
-      const allIssues = [...item.phase1Issues];
-      if (item.phase2Issues) {
-        item.phase2Issues.forEach(p2 => {
-          const p2Text = typeof p2 === 'string' ? p2 : p2.text;
-          const isDupImage = p2Text.match(/^\d+ bild/) && allIssues.some(p1 => (typeof p1 === 'string' ? p1 : p1.text).includes('bilder'));
-          if (!isDupImage) allIssues.push(p2);
-        });
-      }
-      if (allIssues.length === 0) { passed++; passedIds.push(item.itemId); return; }
-
-      if (estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD) highValueWithIssues++;
-
-      const hasCritical = allIssues.some(i => (typeof i === 'string' ? 'warning' : i.severity) === 'critical');
-      const showUrl = item.showUrl || (item.editUrl ? item.editUrl.replace(/\/edit$/, '') : null);
-      const entry = {
-        itemId: item.itemId,
-        title: item.title,
-        editUrl: item.editUrl,
-        showUrl: showUrl,
-        issues: allIssues.map(i => typeof i === 'string'
-          ? { text: i, severity: 'warning' }
-          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords, tier: i.tier || 'spelling' } : {}) }),
-        severity: hasCritical ? 'critical' : (allIssues.every(i => typeof i === 'object' && i.severity === 'info') ? 'info' : 'warning'),
-        imageCount: item.editData ? item.editData.imageCount : (item.hasImage ? null : 0),
-        hasKeywords: hasKeywords,
-        estimate: estimate
-      };
-      if (hasCritical) critical.push(entry); else warnings.push(entry);
-    });
-
+    const items = {};
+    for (const r of records) items[r.itemId] = r;
     const result = {
-      _version: 7, // bumped: issues now carry structured spellWords for the learned whitelist
+      _version: PUB_SCAN_RESULT_VERSION,
       scannedAt: new Date().toISOString(),
       dictVersion: consensusDict?.version || null,
       sharedBackend: getSharedBackendStatus(), // ok | unconfigured | error: <msg> | unknown
       totalItems,
-      critical,
-      warnings,
-      passed,
-      missingKeywords,
-      highValueWithIssues,
-      _passedIds: passedIds,
-      _keywordMap: keywordMap,
-      _estimateMap: estimateMap
+      items,
+      order: records.map(r => r.itemId), // queue order as Auctionet lists it
+      ruleCounts: countRules(records),    // spec §2.2: log hits per rule
     };
+    console.info('[PubScanBG] Rule hits this scan:', result.ruleCounts);
 
     await chrome.storage.local.set({ [PUB_SCAN_CACHE_KEY]: result });
     await saveSpellCache();
     await promoteStickyErrors(result);
-    await updateTierStats(result, new Set(allItems.filter(it => it.editData).map(it => it.itemId)));
+    await logResolved(previous, result);
+    await logSeen(result);
     clearProgress();
     return result;
 
@@ -993,62 +835,114 @@ export async function runBackgroundPublicationScan() {
   }
 }
 
-// ─── Tier accuracy stats (dashboard "Träffsäkerhet per vecka") ──────
-// Per ISO week and tier (spelling = red "Stavfel", check = grey "Kontrollera"):
-//   flagged   — new (item, word) flags seen this week
-//   fixed     — a flagged word disappeared while the item was still in the queue
-//               and the word was not whitelisted ⇒ the cataloguer corrected it (true alarm)
-//   confirmed — someone clicked ✓ "rätt ord" (false alarm); written by the dashboard
-// False share = confirmed / (confirmed + fixed). Items that leave the queue with
-// the flag unresolved are dropped (no verdict). Formatting flags are not counted.
+// ─── Fix detection → shared event log (UI redesign spec §5) ──────────
 
-export function isoWeek(date = new Date()) {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const day = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+function countRules(records) {
+  const counts = {};
+  for (const r of records) for (const i of r.issues) {
+    const k = `${i.id}:${i.level}`;
+    counts[k] = (counts[k] || 0) + 1;
+  }
+  return counts;
 }
 
-const emptyTierWeek = () => ({
-  spelling: { flagged: 0, fixed: 0, confirmed: 0 },
-  check: { flagged: 0, fixed: 0, confirmed: 0 },
-});
-
-async function updateTierStats(scanResult, scannedIds) {
+// Photo warnings hidden for an item by a reviewer (shared, Worker).
+async function loadSuppressions() {
+  const scFetch = globalThis.__spellcheckFetch;
+  if (!scFetch) return new Set();
   try {
-    const stored = (await chrome.storage.local.get(PUB_SCAN_TIER_STATS_KEY))[PUB_SCAN_TIER_STATS_KEY] || {};
-    const stats = { open: stored.open || {}, weeks: stored.weeks || {} };
-    const week = isoWeek();
-    const w = stats.weeks[week] || (stats.weeks[week] = emptyTierWeek());
-
-    const current = new Map(); // "itemId|word" → tier
-    for (const item of [...(scanResult.critical || []), ...(scanResult.warnings || [])]) {
-      for (const issue of item.issues || []) {
-        if (!Array.isArray(issue.spellWords)) continue;
-        for (const sw of issue.spellWords) {
-          if (sw.kind === 'formatting') continue;
-          current.set(`${item.itemId}|${String(sw.word || '').toLowerCase()}`, issue.tier === 'check' ? 'check' : 'spelling');
-        }
-      }
-    }
-    for (const [key, tier] of current) {
-      if (!stats.open[key]) { stats.open[key] = { tier, week }; w[tier].flagged++; }
-    }
-    const whitelist = learnedWhitelist || new Set();
-    for (const [key, o] of Object.entries(stats.open)) {
-      if (current.has(key)) continue;
-      const [id, word] = key.split('|');
-      // Still in the queue and scanned OK, word not whitelisted ⇒ it was corrected.
-      if (scannedIds.has(Number(id)) && !whitelist.has(word)) w[o.tier === 'check' ? 'check' : 'spelling'].fixed++;
-      delete stats.open[key];
-    }
-    // Keep the last 12 weeks.
-    for (const k of Object.keys(stats.weeks).sort().slice(0, -12)) delete stats.weeks[k];
-    await chrome.storage.local.set({ [PUB_SCAN_TIER_STATS_KEY]: stats });
+    const rows = await scFetch('GET', '/pub/suppress');
+    return new Set((Array.isArray(rows) ? rows : []).map(r => `${r.item_id}|${r.kind}`));
   } catch (e) {
-    console.warn('[PubScanBG] Tier stats update failed:', e.message);
+    return new Set();
+  }
+}
+
+// An issue that disappeared while the item stayed in the queue was fixed by
+// the cataloguer → one 'resolved' event (the Worker counts it once even when
+// several machines scan). Whitelisted words and suppressed photo warnings were
+// handled, not fixed, so they are excluded. Only compares like with like: the
+// first scan after a model change has no baseline.
+async function logResolved(previous, result, onlyItemId = null) {
+  const scFetch = globalThis.__spellcheckFetch;
+  if (!scFetch || !previous || previous._version !== PUB_SCAN_RESULT_VERSION || !previous.items) return 0;
+  const suppressed = await loadSuppressions();
+  const whitelist = learnedWhitelist || new Set();
+  const wasHandled = (itemId) => (issue) =>
+    (issue.kind === 'spelling' && issue.word && whitelist.has(issue.word.toLowerCase())) ||
+    (isPhotoIssue(issue) && suppressed.has(`${itemId}|images`));
+  const events = [];
+  for (const [id, now] of Object.entries(result.items)) {
+    if (onlyItemId && Number(id) !== Number(onlyItemId)) continue;
+    const before = previous.items[id];
+    if (!before || !before.scanned || !now.scanned) continue;
+    for (const issue of resolvedIssues(before.issues, now.issues, wasHandled(id))) {
+      events.push({ item_id: Number(id), event: 'resolved', rule_id: issue.id, word: issue.word || '', estimate: now.estimate || null });
+    }
+  }
+  for (let i = 0; i < events.length; i += 200) {
+    try { await scFetch('POST', '/pub/events', { events: events.slice(i, i + 200) }); }
+    catch (e) { console.warn('[PubScanBG] Could not log fixes:', e.message); }
+  }
+  return events.length;
+}
+
+// ─── Measure the rules that are not active yet ───────────────────────
+// Each item is reported once, the first time a scan reads it, with every rule
+// it would trigger at the full standard (measureTags). The reviewer panel turns
+// that into "14 of 61 gold lots had no weight" before a level is raised.
+const PUB_SCAN_SEEN_KEY = 'pubScanSeenReported'; // { itemId: reportedAt }
+const SEEN_KEEP = 3000;
+
+async function logSeen(result) {
+  const scFetch = globalThis.__spellcheckFetch;
+  if (!scFetch) return;
+  try {
+    const reported = (await chrome.storage.local.get(PUB_SCAN_SEEN_KEY))[PUB_SCAN_SEEN_KEY] || {};
+    const fresh = Object.values(result.items || {}).filter(it => it.scanned && !reported[it.itemId]);
+    for (let i = 0; i < fresh.length; i += 200) {
+      const batch = fresh.slice(i, i + 200);
+      const resp = await scFetch('POST', '/pub/seen', { items: batch.map(it => ({ item_id: Number(it.itemId), tags: measureTags(it) })) });
+      if (!resp?.ok) break; // route missing or refused: try again next scan
+      for (const it of batch) reported[it.itemId] = Date.now();
+    }
+    const ids = Object.keys(reported);
+    if (ids.length > SEEN_KEEP) ids.sort((a, b) => reported[a] - reported[b]).slice(0, ids.length - SEEN_KEEP).forEach(id => delete reported[id]);
+    await chrome.storage.local.set({ [PUB_SCAN_SEEN_KEY]: reported });
+  } catch (e) {
+    console.warn('[PubScanBG] Could not log rule measurements:', e.message);
+  }
+}
+
+// ─── Recheck one item (dashboard "Öppna och rätta" → back) ───────────
+
+export async function recheckPublicationItem(itemId) {
+  const stored = (await chrome.storage.local.get(PUB_SCAN_CACHE_KEY))[PUB_SCAN_CACHE_KEY];
+  if (!stored || stored._version !== PUB_SCAN_RESULT_VERSION || !stored.items?.[itemId]) return null;
+  const previous = JSON.parse(JSON.stringify(stored));
+  const old = stored.items[itemId];
+  try {
+    await ensureOffscreen();
+    const dictMap = await loadMisspellingsMap();
+    await loadLearnedWhitelist(true);
+    spellCache = null;
+    const fresh = await scanItemDeep({ itemId: old.itemId, title: old.title, editUrl: old.editUrl, hasImage: old.imageCount !== 0 }, dictMap);
+    // Keep the old record if the page could not be read this time.
+    if (!fresh.scanned) return { item: old, fixed: 0 };
+    // Re-read storage: a full scan may have finished meanwhile.
+    const latest = (await chrome.storage.local.get(PUB_SCAN_CACHE_KEY))[PUB_SCAN_CACHE_KEY] || stored;
+    if (latest.items?.[itemId]) {
+      latest.items[itemId] = fresh;
+      await chrome.storage.local.set({ [PUB_SCAN_CACHE_KEY]: latest });
+    }
+    await saveSpellCache();
+    const fixed = await logResolved(previous, { items: { [itemId]: fresh } }, itemId);
+    return { item: fresh, fixed };
+  } catch (e) {
+    console.warn(`[PubScanBG] Recheck of ${itemId} failed:`, e.message);
+    return null;
+  } finally {
+    if (!scanRunning) closeOffscreen();
   }
 }
 
@@ -1072,71 +966,31 @@ async function saveStickyErrors(sticky) {
  * Called from runBackgroundPublicationScan with the scan results.
  */
 async function promoteStickyErrors(scanResult) {
-  if (!scanResult) return;
+  if (!scanResult?.items) return;
   const sticky = await loadStickyErrors();
   const now = Date.now();
+  const inQueue = new Set(Object.keys(scanResult.items).map(Number));
+  const redSpelling = r => (r.issues || []).filter(i => i.kind === 'spelling' && i.level === 'block' && i.word);
 
-  // Track which items are currently in the publishable queue
-  const publishableIds = new Set();
-  [...(scanResult.critical || []), ...(scanResult.warnings || [])].forEach(item => {
-    publishableIds.add(item.itemId);
-  });
-  // Also include passed items
-  (scanResult._passedIds || []).forEach(id => publishableIds.add(id));
-
-  // Add new spelling errors from this scan
-  const allItems = [...(scanResult.critical || []), ...(scanResult.warnings || [])];
-  for (const item of allItems) {
-    const spellingIssues = item.issues.filter(i => {
-      const text = typeof i === 'string' ? i : i.text;
-      return text.startsWith('Stavfel:');
-    });
-    if (spellingIssues.length > 0) {
-      sticky[item.itemId] = {
-        itemId: item.itemId,
-        title: item.title,
-        editUrl: item.editUrl,
-        showUrl: item.showUrl || (item.editUrl ? item.editUrl.replace(/\/edit$/, '') : null),
-        issues: spellingIssues.map(i => typeof i === 'string'
-          ? { text: i, severity: 'critical' }
-          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords, tier: i.tier || 'spelling' } : {}) }),
-        estimate: item.estimate || 0,
-        firstDetectedAt: sticky[item.itemId]?.firstDetectedAt || now,
+  for (const r of Object.values(scanResult.items)) {
+    const spell = redSpelling(r);
+    if (spell.length) {
+      sticky[r.itemId] = {
+        itemId: r.itemId, title: r.title, editUrl: r.editUrl, showUrl: r.showUrl,
+        estimate: r.estimate || 0, imageCount: r.imageCount, hasKeywords: r.hasKeywords,
+        issues: spell,
+        firstDetectedAt: sticky[r.itemId]?.firstDetectedAt || now,
         lastCheckedAt: now,
         isPublished: false,
       };
+    } else if (sticky[r.itemId] && !sticky[r.itemId].isPublished) {
+      delete sticky[r.itemId]; // fixed while still in the queue
     }
   }
-
-  // Mark items that have left the publishable queue as published
   for (const [id, entry] of Object.entries(sticky)) {
-    if (!publishableIds.has(parseInt(id)) && !publishableIds.has(id)) {
-      entry.isPublished = true;
-      if (!entry.publishedAt) entry.publishedAt = now;
-    }
+    if (!inQueue.has(Number(id)) && !entry.isPublished) { entry.isPublished = true; entry.publishedAt = now; }
+    if (now - entry.firstDetectedAt > STICKY_MAX_AGE_MS) delete sticky[id];
   }
-
-  // Remove expired entries (older than 7 days)
-  for (const [id, entry] of Object.entries(sticky)) {
-    if (now - entry.firstDetectedAt > STICKY_MAX_AGE_MS) {
-      delete sticky[id];
-    }
-  }
-
-  // Remove entries where the item is still in publishable queue and has no spelling errors
-  // (i.e., the error was fixed while still in the queue)
-  for (const [id, entry] of Object.entries(sticky)) {
-    if (!entry.isPublished) {
-      const stillHasError = allItems.some(item =>
-        item.itemId == id && item.issues.some(i => {
-          const text = typeof i === 'string' ? i : i.text;
-          return text.startsWith('Stavfel:');
-        })
-      );
-      if (!stillHasError) delete sticky[id];
-    }
-  }
-
   await saveStickyErrors(sticky);
 }
 
@@ -1181,7 +1035,8 @@ export async function recheckStickyErrors() {
           const combinedText = [editFields.editTitle, showData.description, showData.condition].filter(Boolean).join(' ');
 
           let spellingErrors;
-          const consensus = await consensusSpellcheck([editFields.editTitle, showData.description, showData.condition], editFields.artist, entry.itemId, dictMap);
+          const stickyFields = [editFields.editTitle, showData.description, showData.condition];
+          const consensus = await consensusSpellcheck(stickyFields, editFields.artist, entry.itemId, dictMap);
           if (consensus) {
             // Transient confirmer failure: leave the sticky entry untouched.
             if (!consensus.ok) return;
@@ -1211,18 +1066,7 @@ export async function recheckStickyErrors() {
             // Error is fixed — remove from sticky
             delete sticky[entry.itemId];
           } else {
-            // Update the issues with current errors. Carry structured spellWords
-            // (with confidence) so the dashboard can render per-word \u2713 chips on
-            // published-with-errors rows, same as the main scan.
-            const corrections = spellingErrors.map(e => `"${e.word}" \u2192 "${e.correction}"`).join(', ');
-            const spellWords = spellingErrors.map(e => ({
-              word: e.word,
-              correction: e.correction,
-              confidence: classifyFlag(e.word, e.correction),
-              curated: e.curated ?? isCuratedFlag(e.word, dictMap),
-              kind: e.kind || 'spelling'
-            }));
-            entry.issues = [{ text: `Stavfel: ${corrections}`, severity: 'critical', tier: 'spelling', spellWords }];
+            entry.issues = spellingErrors.map(f => spellIssue(f, stickyFields));
           }
         } catch (e) {
           // Could not re-check — keep in sticky but don't remove
@@ -1243,6 +1087,6 @@ export async function recheckStickyErrors() {
   }
 }
 
-export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_TIER_STATS_KEY };
+export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_RESULT_VERSION };
 // Test hooks (docs/consensus-dictionary/smoke-scanner.mjs).
-export const __test = { runPhase2Checks, updateTierStats, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };
+export const __test = { scanItemDeep, spellcheckItem, logResolved, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };

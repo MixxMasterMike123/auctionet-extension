@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publiceringskontroll – förhandsvisning (syntetiska data)</title>
+<link rel="stylesheet" href="../../styles/tokens.css">
+<link rel="stylesheet" href="../../styles/components/pubscan-card.css">
+<style>
+  /* Stand-in for Auctionet's admin page column (the card is injected above Datainsikter). */
+  body { margin: 0; background: #f4f5f7; font: 13px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; color: #333; }
+  .admin-top { height: 48px; background: #2b2f36; }
+  .view { max-width: 1040px; margin: 24px auto; padding: 0 16px; }
+  .preview-note { margin: 0 0 12px; font-size: 12px; color: #555b61; }
+</style>
+</head>
+<body>
+<div class="admin-top"></div>
+<main class="view">
+  <p class="preview-note">Förhandsvisning med syntetiska data – inte riktiga föremål.</p>
+  <div class="ext-pubscan" id="card"></div>
+</main>
+<script type="module">
+  import { createPubscanCard } from '../../modules/pubscan-card.js';
+  import { evaluateItem, spellIssue } from '../../modules/pubscan-rules.js';
+  const q = new URLSearchParams(location.search);
+
+  // Synthetic queue (labelled as such above), shaped like a real scan.
+  const mk = (itemId, d, flags = [], extra = {}) => {
+    const fields = [d.title, d.description, d.condition];
+    return { itemId, title: `${itemId}. ${d.title}`, editUrl: `/admin/sas/items/${itemId}/edit`, showUrl: `/admin/sas/items/${itemId}`,
+      estimate: d.estimate, imageCount: d.imageCount, category: '', hasKeywords: d.kw !== false, scanned: true, error: null,
+      issues: evaluateItem({ ...d, editTitle: d.title }, flags.map(f => spellIssue(f, fields))), ...extra };
+  };
+  const items = [
+    mk(5614335, { title: 'ARMBAND, 18k guld, treradigt bismarcklänk, 1900-talets mitt.', description: 'Längd 19 cm. Stämplad 750.', condition: 'Bruksslitage.', estimate: 22000, imageCount: 2, kw: false }),
+    mk(5614402, { title: 'ARMBANDSUR, double, Le Mania, 1950-tal.', description: 'Boett diameter 33 mm, manuellt uppdrag. Med originalarmband i läder.', condition: 'Repor på boetten, fungerar vid katalogisering.', estimate: 4500, imageCount: 3 },
+      [{ word: 'double', correction: 'doublé', kind: 'spelling' }]),
+    mk(5614410, { title: 'GOUACHE, Kompostion med figurer, signerad Lennart Jirlow.', description: 'Motivyta 38 x 46 cm, ram 52 x 60 cm. Ett blad med mindre reva i maginalien.', condition: 'Oramad.', estimate: 8000, imageCount: 4 },
+      [{ word: 'kompostion', raw: 'Kompostion', correction: 'komposition', kind: 'spelling' }, { word: 'maginalien', correction: 'marginalen', kind: 'check' }]),
+    mk(5614421, { title: 'RING, silver, meed grön och blå stenar.', description: 'Ringstorlek 17,5 mm. Vikt 4,2 gram.', condition: 'Bruks- och åldersrelaterat slitage.', estimate: 800, imageCount: 2 },
+      [{ word: 'meed', correction: 'med', kind: 'spelling' }]),
+    mk(5614433, { title: 'LJUSSTAKAR, 2 st, mässing, Skultuna, 1900-tal.', description: 'Höjd 21 cm.', condition: 'Bruks- och åldersrelaterat slitage.', estimate: 1500, imageCount: 1 }),
+    mk(5614440, { title: 'BYRÅ, gustaviansk stil, 1900-talets första hälft.', description: 'Bredd 98, djup 45, höjd 86 cm. Tre lådor med mässingsbeslag.', condition: 'Bruks- och åldersrelaterat slitage, repor och nagg.', estimate: 2400, imageCount: 3, kw: false }),
+    mk(5614452, { title: 'GULDMYNT, 10 kr, Oscar II, 1901.', description: 'Diameter 18,9 mm, vikt 4,48 gram. 900/1000.', condition: 'Ytslitage.', estimate: 3200, imageCount: 2 }),
+    mk(5614460, { title: 'VAS, glas, Orrefors, Sven Palmqvist.', description: 'Höjd 18 cm.', condition: 'Inga anmärkningar.', estimate: 600, imageCount: 3 },
+      [{ word: 'kastmynt', correction: '', kind: 'check' }]),
+    mk(5614471, { title: 'FÅTÖLJ, Bruno Mathsson, Pernilla, Dux.', description: 'Sitthöjd 38 cm. Klädsel i fårskinn.', condition: 'Bruks- och åldersrelaterat slitage, nött klädsel.', estimate: 6000, imageCount: 7 },
+      [{ word: 'pernilla', raw: 'Pernilla', correction: '', kind: 'check' }]),
+    mk(5614488, { title: 'SKÅL, keramik, Gustavsberg, Stig Lindberg.', description: 'Diameter 24 cm.', condition: 'Inga anmärkningar.', estimate: 500, imageCount: 2 }),
+    { itemId: 5614499, title: '5614499. KANDELABER, silver, 1800-tal.', editUrl: '/admin/sas/items/5614499/edit', showUrl: '/admin/sas/items/5614499',
+      estimate: 0, imageCount: null, category: '', hasKeywords: null, scanned: false, error: 'Kunde inte kontrolleras', issues: [] },
+  ];
+  const scan = { _version: 8, scannedAt: new Date(Date.now() - 4 * 60000).toISOString(), dictVersion: 1, totalItems: items.length,
+    items: Object.fromEntries(items.map(i => [i.itemId, i])), order: items.map(i => i.itemId) };
+
+  const sticky = { 5611002: { itemId: 5611002, title: 'HALSBAND, silver, Sterlingssilver, Georg Jensen.', editUrl: '/admin/sas/items/5611002/edit', showUrl: '/admin/sas/items/5611002',
+    estimate: 3500, isPublished: true, publishedAt: Date.now() - 26 * 3600000, firstDetectedAt: Date.now() - 30 * 3600000,
+    issues: [spellIssue({ word: 'sterlingssilver', raw: 'Sterlingssilver', correction: 'sterlingsilver', kind: 'spelling' }, ['HALSBAND, silver, Sterlingssilver, Georg Jensen.', '', ''])] } };
+
+  const store = { publicationScanIgnored: { 5614488: true }, publicationScanStickyErrors: sticky, pubScanTrustedReviewer: q.get('trusted') !== '0' };
+  if (q.get('state') === 'skipped') store.pubScanSkips = { scanId: scan.scannedAt, keys: { '5614410|kompostion': true } };
+  const storage = {
+    get: async keys => Object.fromEntries([].concat(keys).filter(k => k in store).map(k => [k, structuredClone(store[k])])),
+    set: async obj => Object.assign(store, structuredClone(obj)),
+    remove: async keys => [].concat(keys).forEach(k => delete store[k]),
+  };
+  const send = async msg => {
+    if (msg.type === 'recheck-publication-item') {
+      const item = structuredClone(scan.items[msg.itemId]); item.issues = item.issues.filter(i => i.level === 'info');
+      return { success: true, item, fixed: 2 };
+    }
+    if (msg.path === '/pub/summary?weeks=6') return { success: true, data: { current: '2026-W50', weeks: [
+      { week: '2026-W50', resolved: 47, rules: { spell_stavfel: { resolved: 12, confirm: 1, skip: 1 }, spell_kontrollera: { resolved: 3, confirm: 4, skip: 1 }, img_min: { resolved: 21, ignore_images: 2 } } },
+      { week: '2026-W49', resolved: 31, rules: { spell_stavfel: { resolved: 9, confirm: 2 }, spell_kontrollera: { resolved: 2, confirm: 5 }, img_min: { resolved: 14, ignore_images: 1 } } } ] } };
+    if (msg.path === '/whitelist?status=all') return { success: true, data: [{ word: 'remmare', status: 'active' }] };
+    if (msg.path === '/config') return { success: true, data: { ruleLevel: Number(q.get('level')) || 1 } };
+    if (msg.path === '/pub/rules?days=30') return { success: true, data: { days: 30, counts: { seg_all: 214, seg_gold: 61, seg_10k: 19, seg_3k: 58,
+      gold_weight: 14, desc_short_10k: 3, img_le3_10k: 9, desc_short_3k: 21, img_le3_3k: 34, artist_title: 4, kw_missing: 37 } } };
+    if (msg.path === '/whitelist') return { success: true, data: { status: 'pending' } };
+    return { success: true, data: [] };
+  };
+  const card = createPubscanCard(document.getElementById('card'), {
+    storage, send, employee: () => 'Förhandsvisning', openWordlist: () => {}, runScan: () => {}, updateNav: () => {},
+  });
+  // Preview states for screenshots: ?tab=photo|done|ignored|spelling, ?state=menu|photo|confirm|empty|loading|skipped, ?trusted=0, ?level=1–5
+  const state = q.get('state');
+  if (state === 'loading') card.loading('Kontrollerar 12 av 62…');
+  else if (state === 'empty') {
+    const clean = structuredClone(scan);
+    for (const it of Object.values(clean.items)) { it.issues = it.issues.filter(i => i.level === 'info'); it.error = null; it.scanned = true; }
+    store.publicationScanStickyErrors = {};
+    await card.render(clean);
+  } else {
+    await card.render(scan);
+    if (q.get('tab')) card.showTab(q.get('tab'));
+    const click = sel => document.querySelector(sel)?.click();
+    if (state === 'menu') click('[data-action="ignore-menu"]');
+    if (state === 'photo') click('[data-action="photo-help"]');
+    if (state === 'stats') { const d = document.querySelector('.ext-pk-stats'); d?.setAttribute('open', ''); d?.scrollIntoView(); }
+    if (state === 'tips') click('[data-action="toggle-tips"]');
+    if (state === 'confirm') { click('.ext-pk-row:nth-child(4) [data-action="correct"]'); document.querySelector('.ext-pk-row:nth-child(4)')?.scrollIntoView(); }
+  }
+  window.__card = card;
+</script>
+</body>
+</html>

@@ -205,14 +205,22 @@
       }
     }
 
-    // High-value items with issues (from publication scan cache)
+    // High-value items that still need work (from the publication scan cache).
+    // A first estimate; the card corrects it once it knows ignored items and
+    // approved words (updateHighValueKpi).
     try {
-      const scanCache = await new Promise(resolve => {
-        chrome.storage.local.get(PUB_SCAN_CACHE_KEY, r => resolve(r[PUB_SCAN_CACHE_KEY]));
-      });
-      if (scanCache && scanCache.highValueWithIssues > 0) {
+      const scanCache = await loadScanCache();
+      let highValueTodo = 0;
+      if (scanCache && scanCache._version === PUB_SCAN_RESULT_VERSION) {
+        // Same rules as the card, at the last shared rule level this machine saw.
+        const R = await import(chrome.runtime.getURL('modules/pubscan-rules.js'));
+        const level = R.clampLevel((await chrome.storage.local.get('pubScanRuleLevel')).pubScanRuleLevel);
+        highValueTodo = Object.values(scanCache.items || {}).filter(it => (it.estimate || 0) >= PUB_SCAN_HIGH_VALUE
+          && !it.error && !R.isDone(R.levelIssues(it, level))).length;
+      }
+      if (highValueTodo > 0) {
         insightCards.push({
-          count: scanCache.highValueWithIssues,
+          count: highValueTodo,
           label: 'Högvärde med fel',
           href: '#ext-pubscan',
           color: 'purple',
@@ -592,46 +600,9 @@
   // Scan logic runs in background service worker (publication-scanner-bg.js).
   // Dashboard only reads cached results and renders them.
   const PUB_SCAN_CACHE_KEY = 'publicationScanResults';
-  const PUB_SCAN_IGNORED_KEY = 'publicationScanIgnored'; // { itemId: true }
-  const PUB_SCAN_STICKY_KEY = 'publicationScanStickyErrors';
   const PUB_SCAN_LOCAL_WHITELIST_KEY = 'pubScanLocalWhitelist'; // { word: true } — instant local mirror of confirmed words
-  const PUB_SCAN_HIGH_VALUE_THRESHOLD = 3000; // SEK — items at or above this estimate are "high value"
-  const PUB_SCAN_TIER_STATS_KEY = 'pubScanTierStats'; // weekly accuracy per tier (written by the scanner + ✓)
-  const PUB_SCAN_TRUSTED_KEY = 'pubScanTrustedReviewer'; // popup: this machine may ✓ grey "Kontrollera" words
-  const PUB_SCAN_CHECK_GROUP = 'Kontrollera stavning';
-
-  // ISO week "2026-W50" — same as isoWeek() in publication-scanner-bg.js.
-  function pubScanIsoWeek(date = new Date()) {
-    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-    const day = d.getUTCDay() || 7;
-    d.setUTCDate(d.getUTCDate() + 4 - day);
-    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-    const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
-    return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
-  }
-
-  // "Träffsäkerhet per vecka": false share per tier = ✓ ÷ (✓ + corrected).
-  function tierStatsHTML(stats) {
-    const weeks = stats && stats.weeks ? Object.keys(stats.weeks).sort().slice(-6).reverse() : [];
-    if (!weeks.length) return '';
-    const cell = t => {
-      const decided = (t?.confirmed || 0) + (t?.fixed || 0);
-      return decided ? `${Math.round(100 * t.confirmed / decided)} % <span class="ext-pubscan__tierstats-n">(${t.confirmed}/${decided})</span>` : '—';
-    };
-    const rows = weeks.map(wk => {
-      const w = stats.weeks[wk] || {};
-      return `<tr><td>v${escapeHTML(wk.slice(-2))}</td><td>${cell(w.spelling)}</td><td>${w.spelling?.flagged || 0}</td><td>${cell(w.check)}</td><td>${w.check?.flagged || 0}</td></tr>`;
-    }).join('');
-    return `
-      <details class="ext-pubscan__tierstats">
-        <summary>📊 Träffsäkerhet per vecka</summary>
-        <table class="ext-pubscan__tierstats-table">
-          <thead><tr><th>Vecka</th><th>🔴 Stavfel, falsklarm</th><th>nya</th><th>⚪ Kontrollera, falsklarm</th><th>nya</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-        <div class="ext-pubscan__tierstats-note">Falsklarm = ✓ «rätt ord» ÷ (✓ + rättade i föremålet). Ligger Kontrollera under 20 % flera veckor i rad kan regeln flyttas upp till rött.</div>
-      </details>`;
-  }
+  const PUB_SCAN_RESULT_VERSION = 8; // must match publication-scanner-bg.js
+  const PUB_SCAN_HIGH_VALUE = 3000;  // SEK — same as HIGH_VALUE in modules/pubscan-rules.js
 
   // The wrapper <div> around Auctionet's "Datainsikter" <h2> + #statistics
   // Metabase embed. Our widgets are inserted ABOVE this so the useful info
@@ -712,762 +683,113 @@
     return insertAboveDatainsikter(node);
   }
 
-  function truncateTitle(title, max) {
-    if (!title) return '';
-    // Strip leading item ID like "4901772. "
-    const clean = title.replace(/^\d+\.\s*/, '');
-    if (clean.length <= max) return clean;
-    return clean.substring(0, max) + '...';
-  }
-
-  function relativeTimeFromISO(isoStr) {
-    if (!isoStr) return '';
-    const d = new Date(isoStr);
-    const now = new Date();
-    const diffMs = now - d;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-
-    if (diffMins < 1) return 'just nu';
-    if (diffMins < 60) return `${diffMins} min sedan`;
-    if (diffHours < 24) return `${diffHours} tim sedan`;
-    const timeStr = d.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
-    return d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }) + ' ' + timeStr;
-  }
-
-  function renderPublicationLoading(progressText) {
-    let container = document.querySelector('.ext-pubscan');
-    if (!container) {
-      container = document.createElement('div');
-      container.className = 'ext-pubscan ext-animate-in';
-      if (!insertPublicationContainer(container)) return;
-    }
-    container.innerHTML = `
-      <div class="ext-pubscan__card">
-        <div class="ext-pubscan__header">
-          <span class="ext-pubscan__title">📋 Publiceringskontroll</span>
-        </div>
-        <div class="ext-pubscan__loading">
-          <div class="ext-pubscan__spinner"></div>
-          <span>${escapeHTML(progressText || 'Skannar...')}</span>
-        </div>
-      </div>
-    `;
-  }
-
-  function renderPublicationEmpty() {
-    let container = document.querySelector('.ext-pubscan');
-    if (!container) {
-      container = document.createElement('div');
-      container.className = 'ext-pubscan ext-animate-in';
-      if (!insertPublicationContainer(container)) return;
-    }
-    container.innerHTML = `
-      <div class="ext-pubscan__card">
-        <div class="ext-pubscan__header">
-          <span class="ext-pubscan__title">📋 Publiceringskontroll</span>
-          <button class="ext-pubscan__run" title="Kör skanning">Kör nu ↻</button>
-        </div>
-        <div class="ext-pubscan__body">
-          <div class="ext-pubscan__empty">Klicka på Kör nu för att skanna</div>
-        </div>
-      </div>
-    `;
-    container.querySelector('.ext-pubscan__run')?.addEventListener('click', () => triggerPublicationScan());
-  }
-
-  async function renderPublicationResults(data) {
-    let container = document.querySelector('.ext-pubscan');
-    if (!container) {
-      container = document.createElement('div');
-      container.className = 'ext-pubscan ext-animate-in';
-      container.id = 'ext-pubscan';
-      if (!insertPublicationContainer(container)) return;
-    }
-
-    // Load ignored items set (L1: local + L2: Supabase shared)
-    let ignoredItems = {};
-    try {
-      const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_IGNORED_KEY, r => resolve(r[PUB_SCAN_IGNORED_KEY])));
-      if (stored) ignoredItems = stored;
-    } catch (e) { /* no ignored items */ }
-    // Merge with shared ignored list (Cloudflare Worker; returns a flat array of item_ids)
-    try {
-      const resp = await safeSendMessage({ type: 'spellcheck-fetch', method: 'GET', path: '/ignored' });
-      const sharedIgnored = resp?.success ? resp.data : [];
-      if (Array.isArray(sharedIgnored)) {
-        let merged = false;
-        for (const id of sharedIgnored) {
-          if (!ignoredItems[id]) { ignoredItems[id] = true; merged = true; }
-        }
-        if (merged) await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_IGNORED_KEY]: ignoredItems }, resolve));
-      }
-    } catch (e) { /* backend not configured — use local only */ }
-
-    // Apply the learned whitelist at render time too. The scan cache only
-    // filters at scan time, so a word confirmed since (here, on the edit page,
-    // or by a colleague) would otherwise keep showing until the next scan.
-    const whitelist = new Set();
-    try {
-      const [local, shared] = await Promise.all([
-        new Promise(resolve => chrome.storage.local.get(PUB_SCAN_LOCAL_WHITELIST_KEY, r => resolve(r[PUB_SCAN_LOCAL_WHITELIST_KEY]))),
-        safeSendMessage({ type: 'spellcheck-fetch', method: 'GET', path: '/whitelist?status=active' })
-      ]);
-      Object.keys(local || {}).forEach(w => whitelist.add(w.toLowerCase()));
-      if (shared?.success && Array.isArray(shared.data)) {
-        shared.data.forEach(r => r?.word && whitelist.add(String(r.word).toLowerCase()));
-      }
-    } catch (e) { /* fail open — show unfiltered */ }
-    let trustedReviewer = false;
-    let tierStats = null;
-    try {
-      const r = await new Promise(resolve => chrome.storage.local.get([PUB_SCAN_TRUSTED_KEY, PUB_SCAN_TIER_STATS_KEY], resolve));
-      trustedReviewer = r[PUB_SCAN_TRUSTED_KEY] === true;
-      tierStats = r[PUB_SCAN_TIER_STATS_KEY] || null;
-    } catch (e) { /* optional */ }
-    // Drops whitelisted words; returns null when the item has no issues left.
-    const stripWhitelisted = (item) => {
-      if (!whitelist.size) return item;
-      const issues = (item.issues || []).map(i => {
-        if (!(i && typeof i === 'object' && Array.isArray(i.spellWords))) return i;
-        const spellWords = i.spellWords.filter(sw => !whitelist.has((sw.word || '').toLowerCase()));
-        return spellWords.length ? { ...i, spellWords } : null;
-      }).filter(Boolean);
-      return issues.length ? { ...item, issues } : null;
-    };
-    const critical = (data.critical || []).map(stripWhitelisted).filter(Boolean);
-    const warnings = (data.warnings || []).map(stripWhitelisted).filter(Boolean);
-
-    // Separate ignored from active
-    const activeCritical = critical.filter(item => !ignoredItems[item.itemId]);
-    const activeWarnings = warnings.filter(item => !ignoredItems[item.itemId]);
-    const ignoredCritical = critical.filter(item => ignoredItems[item.itemId]);
-    const ignoredWarnings = warnings.filter(item => ignoredItems[item.itemId]);
-    const ignoredCount = ignoredCritical.length + ignoredWarnings.length;
-
-    const passedCount = (data.passed || 0);
-    const timeStr = new Date(data.scannedAt).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' });
-    const relTime = relativeTimeFromISO(data.scannedAt);
-
-    // Build unified groups: group ALL active items by each issue string, using per-issue severity
-    // Deduplicate: an item can appear in both activeCritical and activeWarnings, so dedupe by itemId
-    const seenItemIds = new Set();
-    const allItemsWithIssues = [...activeCritical, ...activeWarnings].filter(item => {
-      if (seenItemIds.has(item.itemId)) return false;
-      seenItemIds.add(item.itemId);
-      return true;
-    });
-    const issueGroups = {}; // { issueText: { severity: 'critical'|'warning', items: [] } }
-    allItemsWithIssues.forEach(item => {
-      item.issues.forEach(issue => {
-        const isSpell = issue && typeof issue === 'object' && Array.isArray(issue.spellWords);
-        // Group ALL spelling issues under one "Stavfel" header (each item has a
-        // different word combo, so grouping by the full text would make every
-        // item its own singleton group). Per-word chips live on the inner rows.
-        const issueText = isSpell ? (issue.tier === 'check' ? PUB_SCAN_CHECK_GROUP : 'Stavfel') : (typeof issue === 'string' ? issue : issue.text);
-        const issueSeverity = typeof issue === 'string' ? item.severity : issue.severity;
-        if (!issueGroups[issueText]) issueGroups[issueText] = { severity: issueSeverity, items: [] };
-        issueGroups[issueText].items.push(item);
-      });
-    });
-
-    // Derive header counts from groups so they match what the user sees
-    const criticalItemIds = new Set();
-    const warningItemIds = new Set();
-    const infoItemIds = new Set(); // grey "Kontrollera" only
-    Object.values(issueGroups).forEach(group => {
-      const idSet = group.severity === 'critical' ? criticalItemIds : group.severity === 'info' ? infoItemIds : warningItemIds;
-      group.items.forEach(item => idSet.add(item.itemId));
-    });
-    // An item counts once, at its most severe tier.
-    warningItemIds.forEach(id => { if (criticalItemIds.has(id)) warningItemIds.delete(id); });
-    infoItemIds.forEach(id => { if (criticalItemIds.has(id) || warningItemIds.has(id)) infoItemIds.delete(id); });
-    const criticalCount = criticalItemIds.size;
-    const warningCount = warningItemIds.size;
-    const infoCount = infoItemIds.size;
-    const allGood = criticalCount === 0 && warningCount === 0 && infoCount === 0;
-    const modifierFor = id => criticalItemIds.has(id) ? 'critical' : infoItemIds.has(id) ? 'info' : 'warning';
-
-    // Helper to render a single issue row
-    // Build the per-word ✓ chip row from an item's issues. Each flagged word
-    // gets its own chip; clicking ✓ whitelists ONLY that word. Returns
-    // { spellWords, spellRow }. Shared by the main scan rows and the sticky
-    // (published-with-errors) rows. The container-level click handler wires
-    // all .ext-pubscan__spell-ok chips, so callers don't bind anything.
-    // opts.expandCheck: show grey "Kontrollera" chips open (inside their own
-    // group). Items at ≥ PUB_SCAN_HIGH_VALUE_THRESHOLD always show them open;
-    // elsewhere they sit behind a "＋N att kontrollera" toggle.
-    function buildSpellChips(issues, itemId, opts = {}) {
-      const tagged = (issues || []).flatMap(i => (i && typeof i === 'object' && Array.isArray(i.spellWords))
-        ? i.spellWords.map(sw => ({ ...sw, tier: i.tier === 'check' ? 'check' : 'spelling' })) : []);
-      const spellWords = tagged;
-      const seenWords = new Set();
-      const unique = tagged.filter(sw => {
-        const k = (sw.word || '').toLowerCase();
-        if (!k || seenWords.has(k)) return false;
-        seenWords.add(k); return true;
-      });
-      const chipHTML = sw => {
-        const isCheck = sw.tier === 'check';
-        const inner = `
-          <span class="ext-pubscan__spell-word">${escapeHTML(sw.word)}</span>
-          ${sw.correction ? `<span class="ext-pubscan__spell-arrow">→</span>
-          <span class="ext-pubscan__spell-sugg">${escapeHTML(sw.correction)}${isCheck ? '?' : ''}</span>` : ''}`;
-        // A missing space is not a word to learn.
-        if (sw.kind === 'formatting') {
-          return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--fixed" data-tooltip="Saknar mellanslag — rätta i föremålet">${inner}</span>`;
-        }
-        // Grey words train the dictionary — only trusted reviewers may confirm them.
-        if (isCheck && !trustedReviewer) {
-          return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--check ext-pubscan__spell-chip--readonly" data-tooltip="Kontrollera ordet. Bara granskare kan godkänna (inställning i popupen).">${inner}</span>`;
-        }
-        return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-ok${isCheck ? ' ext-pubscan__spell-chip--check' : ''}" data-word="${escapeHTML(sw.word)}" data-tier="${sw.tier}" data-confidence="${escapeHTML(sw.confidence || 'near-edit')}" data-item-id="${itemId}" data-tooltip="${isCheck ? 'Rätt ord — lär ordlistan' : 'Rätt ord — lägg till i ordlistan'}" role="button" tabindex="0">${inner}
-          <span class="ext-pubscan__spell-check">✓</span></span>`;
-      };
-      const redChips = unique.filter(sw => sw.tier !== 'check').map(chipHTML).join('');
-      const grey = unique.filter(sw => sw.tier === 'check');
-      const greyChips = grey.map(chipHTML).join('');
-      const showGrey = opts.expandCheck || (opts.estimate || 0) >= PUB_SCAN_HIGH_VALUE_THRESHOLD;
-      const redRow = redChips ? `<div class="ext-pubscan__spell-chips">${redChips}</div>` : '';
-      const greyRow = !greyChips ? '' : showGrey
-        ? `<div class="ext-pubscan__spell-chips ext-pubscan__spell-chips--check">${greyChips}</div>`
-        : `<div class="ext-pubscan__check-wrap">
-             <span class="ext-pubscan__check-toggle" role="button" tabindex="0">＋ ${grey.length} att kontrollera</span>
-             <div class="ext-pubscan__spell-chips ext-pubscan__spell-chips--check" hidden>${greyChips}</div>
-           </div>`;
-      return { spellWords, spellChips: redChips + greyChips, redChips, greyChips, spellRow: redRow + greyRow };
-    }
-
-    function issueRowHTML(item, cssModifier, showIgnore = true, opts = {}) {
-      const showHref = item.showUrl || (item.editUrl ? item.editUrl.replace(/\/edit$/, '') : '');
-      // Separate spelling errors (per-word actionable) from other issues (text only).
-      const nonSpellLabels = item.issues
-        .filter(i => !(i && typeof i === 'object' && Array.isArray(i.spellWords)))
-        .map(i => typeof i === 'string' ? i : i.text)
-        .join(' + ');
-
-      const { redChips, greyChips, spellRow } = buildSpellChips(item.issues, item.itemId, { ...opts, estimate: item.estimate });
-
-      const ignoreBtn = showIgnore
-        ? `<span class="ext-pubscan__ignore-btn" role="button" tabindex="0" aria-label="Ignorera föremålet" data-item-id="${item.itemId}" title="Ignorera hela föremålet (lär inget)">✕</span>`
-        : `<span class="ext-pubscan__unignore-btn" role="button" tabindex="0" aria-label="Sluta ignorera" data-item-id="${item.itemId}" title="Sluta ignorera">↩</span>`;
-      const estimateLabel = item.estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD
-        ? `<span class="ext-pubscan__estimate">💎 ${formatSEK(item.estimate)} SEK</span>`
-        : (item.estimate > 0 ? `<span class="ext-pubscan__estimate">${formatSEK(item.estimate)} SEK</span>` : '');
-      // The non-spell label, or a generic tier header when only spelling issues exist.
-      const headerText = nonSpellLabels || (redChips ? 'Stavfel' : (greyChips ? PUB_SCAN_CHECK_GROUP : ''));
-      return `
-        <div class="ext-pubscan__issue-row" data-item-id="${item.itemId}">
-          <a class="ext-pubscan__issue ext-pubscan__issue--${cssModifier}" href="${escapeHTML(showHref)}">
-            <div class="ext-pubscan__issue-main">
-              <span class="ext-pubscan__issue-text">${escapeHTML(headerText)}</span>
-              ${estimateLabel}
-              ${item.editUrl ? `<span class="ext-pubscan__edit-link" data-href="${escapeHTML(item.editUrl)}">Redigera →</span>` : ''}
-            </div>
-            <div class="ext-pubscan__issue-title">"${escapeHTML(truncateTitle(item.title, 40))}"</div>
-          </a>
-          ${ignoreBtn}
-          ${spellRow}
-        </div>
-      `;
-    }
-
-    // Keywords insight (not an error, just info)
-    const kwNote = (data.missingKeywords > 0)
-      ? `<span class="ext-pubscan__stat ext-pubscan__stat--info">🔑 ${data.missingKeywords} utan sökord</span>`
-      : '';
-
-    // High-value items with issues
-    const highValueItems = allItemsWithIssues.filter(item => item.estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD);
-    const hvNote = highValueItems.length > 0
-      ? `<span class="ext-pubscan__stat ext-pubscan__stat--highvalue">💎 ${highValueItems.length} högvärde med fel</span>`
-      : '';
-
-    // Build ignored items section (used in both allGood and issues branches)
-    const ignoredHTML = ignoredCount > 0 ? `
-      <div class="ext-pubscan__ignored-section">
-        <div class="ext-pubscan__ignored-toggle">
-          <span class="ext-pubscan__ignored-label">Visa ignorerade (${ignoredCount})</span>
-          <span class="ext-pubscan__ignored-arrow">▼</span>
-        </div>
-        <div class="ext-pubscan__ignored-items" style="display: none;">
-          ${[...ignoredCritical, ...ignoredWarnings].map(item => {
-            const isCrit = ignoredCritical.includes(item);
-            return issueRowHTML(item, isCrit ? 'critical' : (item.severity === 'info' ? 'info' : 'warning'), false);
-          }).join('')}
-        </div>
-      </div>
-    ` : '';
-
-    let bodyHTML;
-    if (allGood) {
-      bodyHTML = `<div class="ext-pubscan__allgood">Allt ser bra ut ✅ ${kwNote}</div>${ignoredHTML}`;
-    } else {
-      // Build group rows — each is a clickable filter
-      const groupEntries = Object.entries(issueGroups);
-      // Sort: critical groups first, then warning groups
-      const rank = { critical: 0, warning: 1, info: 2 };
-      groupEntries.sort((a, b) => (rank[a[1].severity] ?? 1) - (rank[b[1].severity] ?? 1));
-
-      // Build each group: header row + inline items (hidden by default)
-      const groupsHTML = groupEntries.map(([issue, group], idx) => {
-        const dot = group.severity === 'critical' ? '🔴' : group.severity === 'info' ? '⚪' : '🟡';
-        const cssModifier = group.severity === 'critical' ? 'critical' : group.severity === 'info' ? 'info' : 'warning';
-        const rowOpts = { expandCheck: issue === PUB_SCAN_CHECK_GROUP };
-        return `
-          <div class="ext-pubscan__filter-group">
-            <div class="ext-pubscan__filter-row" data-group-idx="${idx}">
-              <span class="ext-pubscan__filter-dot">${dot}</span>
-              <span class="ext-pubscan__filter-label">${escapeHTML(issue)}</span>
-              <span class="ext-pubscan__filter-count">(${group.items.length})</span>
-              <span class="ext-pubscan__filter-arrow">▼</span>
-            </div>
-            <div class="ext-pubscan__filter-items" data-group-items="${idx}" style="display: none;">
-              ${group.items.map(item => issueRowHTML(item, cssModifier, true, rowOpts)).join('')}
-            </div>
-          </div>
-        `;
-      }).join('');
-
-      // "Visa alla" group at the top — uses deduplicated active items
-      const allaHTML = `
-        <div class="ext-pubscan__filter-group">
-          <div class="ext-pubscan__filter-row ext-pubscan__filter-row--alla" data-group-idx="all">
-            <span class="ext-pubscan__filter-dot">📋</span>
-            <span class="ext-pubscan__filter-label">Visa alla</span>
-            <span class="ext-pubscan__filter-count">(${allItemsWithIssues.length})</span>
-            <span class="ext-pubscan__filter-arrow">▼</span>
-          </div>
-          <div class="ext-pubscan__filter-items" data-group-items="all" style="display: none;">
-            ${allItemsWithIssues.map(item => issueRowHTML(item, modifierFor(item.itemId))).join('')}
-          </div>
-        </div>
-      `;
-
-      // "Högvärde" group — high-value items with issues, sorted by estimate descending
-      const hvGroupHTML = highValueItems.length > 0 ? (() => {
-        const sorted = [...highValueItems].sort((a, b) => (b.estimate || 0) - (a.estimate || 0));
-        return `
-          <div class="ext-pubscan__filter-group">
-            <div class="ext-pubscan__filter-row ext-pubscan__filter-row--highvalue" data-group-idx="highvalue">
-              <span class="ext-pubscan__filter-dot">💎</span>
-              <span class="ext-pubscan__filter-label">Högvärde (≥ ${formatSEK(PUB_SCAN_HIGH_VALUE_THRESHOLD)} SEK) med fel</span>
-              <span class="ext-pubscan__filter-count">(${highValueItems.length})</span>
-              <span class="ext-pubscan__filter-arrow">▼</span>
-            </div>
-            <div class="ext-pubscan__filter-items" data-group-items="highvalue" style="display: none;">
-              ${sorted.map(item => issueRowHTML(item, modifierFor(item.itemId))).join('')}
-            </div>
-          </div>
-        `;
-      })() : '';
-
-      bodyHTML = `
-        <div class="ext-pubscan__summary">
-          ${criticalCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--critical">🔴 ${criticalCount} kritiska</span>` : ''}
-          ${warningCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--warning">🟡 ${warningCount} varningar</span>` : ''}
-          ${infoCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--info">⚪ ${infoCount} att kontrollera</span>` : ''}
-          <span class="ext-pubscan__stat ext-pubscan__stat--passed">✅ ${passedCount} OK</span>
-          ${kwNote}
-          ${hvNote}
-        </div>
-        <div class="ext-pubscan__filters">
-          ${allaHTML}
-          ${hvGroupHTML}
-          ${groupsHTML}
-        </div>
-        ${ignoredHTML}
-      `;
-    }
-
-    // Load sticky errors (published items with unresolved spelling errors)
-    let stickyErrors = {};
-    try {
-      const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_STICKY_KEY, r => resolve(r[PUB_SCAN_STICKY_KEY])));
-      if (stored) stickyErrors = stored;
-    } catch (e) { /* no sticky errors */ }
-
-    // Filter to only published items (not still in publishable queue) and not ignored
-    const publishedSticky = Object.values(stickyErrors)
-      .filter(e => e.isPublished && !ignoredItems[e.itemId])
-      .map(stripWhitelisted).filter(Boolean);
-    let stickyHTML = '';
-    if (publishedSticky.length > 0) {
-      // Sort by firstDetectedAt (newest first)
-      publishedSticky.sort((a, b) => (b.firstDetectedAt || 0) - (a.firstDetectedAt || 0));
-      const stickyRowsHTML = publishedSticky.map(entry => {
-        const showHref = entry.showUrl || (entry.editUrl ? entry.editUrl.replace(/\/edit$/, '') : '');
-        // Per-word chips for spelling flags; text label for any non-spell issues.
-        const nonSpellLabels = entry.issues
-          .filter(i => !(i && typeof i === 'object' && Array.isArray(i.spellWords)))
-          .map(i => typeof i === 'string' ? i : i.text)
-          .join(' + ');
-        const { spellChips, spellRow } = buildSpellChips(entry.issues, entry.itemId);
-        const headerText = nonSpellLabels || (spellChips ? 'Stavfel' : '');
-        const publishedAgo = entry.publishedAt ? relativeTimeFromISO(new Date(entry.publishedAt).toISOString()) : '';
-        const estimateLabel = entry.estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD
-          ? `<span class="ext-pubscan__estimate">💎 ${formatSEK(entry.estimate)} SEK</span>`
-          : (entry.estimate > 0 ? `<span class="ext-pubscan__estimate">${formatSEK(entry.estimate)} SEK</span>` : '');
-        return `
-          <div class="ext-pubscan__issue-row ext-pubscan__issue-row--sticky" data-item-id="${entry.itemId}">
-            <a class="ext-pubscan__issue ext-pubscan__issue--critical" href="${escapeHTML(showHref)}">
-              <div class="ext-pubscan__issue-main">
-                <span class="ext-pubscan__issue-text">${escapeHTML(headerText)}</span>
-                <span class="ext-pubscan__published-badge">Publicerad${publishedAgo ? ' ' + escapeHTML(publishedAgo) : ''}</span>
-                ${estimateLabel}
-                ${entry.editUrl ? `<span class="ext-pubscan__edit-link" data-href="${escapeHTML(entry.editUrl)}">Redigera \u2192</span>` : ''}
-              </div>
-              <div class="ext-pubscan__issue-title">"${escapeHTML(truncateTitle(entry.title, 40))}"</div>
-            </a>
-            <span class="ext-pubscan__ignore-btn ext-pubscan__ignore-btn--sticky" role="button" tabindex="0" aria-label="Ignorera föremålet" data-item-id="${entry.itemId}" data-sticky="true" title="Ignorera">✕</span>
-            ${spellRow}
-          </div>
-        `;
-      }).join('');
-
-      const lastChecked = publishedSticky.reduce((latest, e) => Math.max(latest, e.lastCheckedAt || 0), 0);
-      const lastCheckedStr = lastChecked ? relativeTimeFromISO(new Date(lastChecked).toISOString()) : '';
-
-      stickyHTML = `
-        <div class="ext-pubscan__sticky-section">
-          <div class="ext-pubscan__sticky-header">
-            <span class="ext-pubscan__sticky-title">🔴 Publicerade med kvarst\u00e5ende stavfel (${publishedSticky.length})</span>
-            ${lastCheckedStr ? `<span class="ext-pubscan__sticky-meta">Kontrollerad ${escapeHTML(lastCheckedStr)}</span>` : ''}
-          </div>
-          <div class="ext-pubscan__sticky-items">
-            ${stickyRowsHTML}
-          </div>
-        </div>
-      `;
-    }
-
-    // Remember what is expanded so a re-render (ignore/unignore, background
-    // scan finishing) doesn't collapse the list the user is working through.
-    const openGroupLabels = new Set(
-      [...container.querySelectorAll('.ext-pubscan__filter-row--active .ext-pubscan__filter-label')].map(el => el.textContent)
-    );
-    const ignoredWasOpen = container.querySelector('.ext-pubscan__ignored-items')?.style.display === 'block';
-
-    container.innerHTML = `
-      <div class="ext-pubscan__card">
-        <div class="ext-pubscan__header">
-          <div>
-            <span class="ext-pubscan__title">📋 Publiceringskontroll</span>
-            <div class="ext-pubscan__meta">
-              Senast skannad: ${timeStr} (${relTime}) · ${data.totalItems} föremål granskade${data.dictVersion ? ` · ordlista v${data.dictVersion}` : ''}
-            </div>
-          </div>
-          <div class="ext-pubscan__header-actions">
-            <button class="ext-pubscan__wordlist" title="Granska ordlistan">📖 Ordlista</button>
-            <button class="ext-pubscan__run" title="Kör skanning">Kör nu ↻</button>
-          </div>
-        </div>
-        <div class="ext-pubscan__body">
-          ${bodyHTML}
-          ${stickyHTML}
-          ${tierStatsHTML(tierStats)}
-        </div>
-      </div>
-    `;
-
-    // Highlight nav sidebar link based on scan results
-    updatePublishableNavLink(criticalCount, warningCount);
-
-    // Wire up buttons
-    container.querySelector('.ext-pubscan__run')?.addEventListener('click', () => triggerPublicationScan());
-    container.querySelector('.ext-pubscan__wordlist')?.addEventListener('click', () => openWordlistReview());
-
-    // Wire up "Redigera" links
-    container.querySelectorAll('.ext-pubscan__edit-link[data-href]').forEach(link => {
-      link.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        window.location.href = link.dataset.href;
-      });
-    });
-
-    // Wire up filter group rows — click to expand/collapse inline
-    container.querySelectorAll('.ext-pubscan__filter-row').forEach(row => {
-      row.addEventListener('click', () => {
-        const group = row.closest('.ext-pubscan__filter-group');
-        const panel = group?.querySelector('.ext-pubscan__filter-items');
-        if (!panel) return;
-
-        const isVisible = panel.style.display !== 'none';
-
-        // Close all other groups
-        container.querySelectorAll('.ext-pubscan__filter-group').forEach(g => {
-          const p = g.querySelector('.ext-pubscan__filter-items');
-          const r = g.querySelector('.ext-pubscan__filter-row');
-          if (p) p.style.display = 'none';
-          if (r) {
-            r.classList.remove('ext-pubscan__filter-row--active');
-            const arrow = r.querySelector('.ext-pubscan__filter-arrow');
-            if (arrow) arrow.textContent = '▼';
-          }
-        });
-
-        // Toggle this group open (if it was closed)
-        if (!isVisible) {
-          panel.style.display = 'block';
-          row.classList.add('ext-pubscan__filter-row--active');
-          const arrow = row.querySelector('.ext-pubscan__filter-arrow');
-          if (arrow) arrow.textContent = '▲';
-        }
-      });
-    });
-
-    // Wire up "Visa ignorerade" toggle
-    const ignoredToggle = container.querySelector('.ext-pubscan__ignored-toggle');
-    if (ignoredToggle) {
-      ignoredToggle.addEventListener('click', () => {
-        const items = container.querySelector('.ext-pubscan__ignored-items');
-        const arrow = ignoredToggle.querySelector('.ext-pubscan__ignored-arrow');
-        if (!items) return;
-        const isVisible = items.style.display !== 'none';
-        items.style.display = isVisible ? 'none' : 'block';
-        if (arrow) arrow.textContent = isVisible ? '▼' : '▲';
-      });
-    }
-
-    // Restore the expanded state captured before the re-render.
-    container.querySelectorAll('.ext-pubscan__filter-row').forEach(row => {
-      if (openGroupLabels.has(row.querySelector('.ext-pubscan__filter-label')?.textContent)) row.click();
-    });
-    if (ignoredWasOpen) ignoredToggle?.click();
-
-    // Wire up "＋N att kontrollera" toggles (grey chips collapsed below the high-value line).
-    container.querySelectorAll('.ext-pubscan__check-toggle').forEach(t => {
-      const toggle = (e) => {
-        e.preventDefault(); e.stopPropagation();
-        const chips = t.parentElement?.querySelector('.ext-pubscan__spell-chips--check');
-        if (!chips) return;
-        chips.hidden = !chips.hidden;
-        t.textContent = chips.hidden ? t.textContent.replace('－', '＋') : t.textContent.replace('＋', '－');
-      };
-      t.addEventListener('click', toggle);
-      t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
-    });
-
-    // Wire up per-word ✓ chips — confirm one word as correct → shared whitelist.
-    // Only that word is whitelisted; other flags on the same item are untouched.
-    const spellOkBtns = container.querySelectorAll('.ext-pubscan__spell-ok');
-    spellOkBtns.forEach(btn => {
-      const confirmWord = async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const word = btn.dataset.word;
-        if (!word || btn.dataset.done) return;
-        btn.dataset.done = '1'; // guard against double-fire (click + keydown)
-        const tier = btn.dataset.tier === 'check' ? 'check' : 'spelling';
-        // A grey word is only clickable for trusted reviewers, so their ✓ is a
-        // decision, not a vote: promote it at once (it then trains the dictionary).
-        const confidence = tier === 'check' ? 'different-word' : (btn.dataset.confidence || 'near-edit');
-        // Weekly accuracy: a ✓ is a false alarm for this tier.
-        try {
-          const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_TIER_STATS_KEY, r => resolve(r[PUB_SCAN_TIER_STATS_KEY])));
-          const stats = { open: stored?.open || {}, weeks: stored?.weeks || {} };
-          const wk = pubScanIsoWeek();
-          stats.weeks[wk] = stats.weeks[wk] || { spelling: { flagged: 0, fixed: 0, confirmed: 0 }, check: { flagged: 0, fixed: 0, confirmed: 0 } };
-          stats.weeks[wk][tier].confirmed++;
-          delete stats.open[`${btn.dataset.itemId}|${word.toLowerCase()}`];
-          await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_TIER_STATS_KEY]: stats }, resolve));
-        } catch (e) { /* stats are best-effort */ }
-
-        // Optimistic UI: drop this chip from the current view immediately.
-        const chip = btn.closest('.ext-pubscan__spell-chip');
-        const chipRow = btn.closest('.ext-pubscan__spell-chips');
-        if (chip) chip.remove();
-        if (chipRow && chipRow.querySelectorAll('.ext-pubscan__spell-chip').length === 0) {
-          chipRow.remove();
-        }
-
-        // Shared whitelist — Cloudflare Worker (confidence-tiered). The response
-        // tells us the resulting status.
-        const resp = await safeSendMessage({
-          type: 'spellcheck-fetch', method: 'POST', path: '/whitelist',
-          body: { word, confidence, added_by: getCurrentEmployeeName() }
-        });
-        const status = resp?.success ? resp.data?.status : null;
-
-        // Only mirror to the LOCAL whitelist once the word is genuinely 'active'.
-        // Mirroring 'pending' words would hide them from this browser forever,
-        // freezing ignore_count at 1 so they could never reach the threshold.
-        // (Promote pending words via the "Granska ordlista" review view.)
-        if (status === 'active') {
-          container.querySelectorAll('.ext-pubscan__spell-ok').forEach(other => {
-            if ((other.dataset.word || '').toLowerCase() !== word.toLowerCase()) return;
-            const row = other.closest('.ext-pubscan__spell-chips');
-            other.remove();
-            if (row && !row.querySelector('.ext-pubscan__spell-chip')) row.remove();
-          });
-          try {
-            const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_LOCAL_WHITELIST_KEY, r => resolve(r[PUB_SCAN_LOCAL_WHITELIST_KEY])));
-            const local = stored || {};
-            local[word.toLowerCase()] = true;
-            await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_LOCAL_WHITELIST_KEY]: local }, resolve));
-          } catch (e) { /* local cache optional */ }
-        }
-      };
-      btn.addEventListener('click', confirmWord);
-      // Keyboard accessibility: Enter/Space activates the chip too.
-      btn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') confirmWord(e);
-      });
-    });
-
-    // Wire up ignore buttons (✕) — add item to ignored set and re-render.
-    // Keyboard accessibility: Enter/Space activates like the spell chips.
-    const wireButtonKeys = (btn) => {
-      btn.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          btn.click();
-        }
-      });
-    };
-    container.querySelectorAll('.ext-pubscan__ignore-btn').forEach(btn => {
-      wireButtonKeys(btn);
-      btn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const itemId = btn.dataset.itemId;
-        if (!itemId) return;
-        try {
-          // Add to ignored set (L1: local)
-          const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_IGNORED_KEY, r => resolve(r[PUB_SCAN_IGNORED_KEY])));
-          const ignored = stored || {};
-          ignored[itemId] = true;
-          await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_IGNORED_KEY]: ignored }, resolve));
-          // L2: Shared ignored list — Cloudflare Worker (fire-and-forget)
-          // NB: item-level ignore silences the whole item but learns NOTHING —
-          // a single valid word must never hide a real typo elsewhere on the
-          // same item. Word learning is the per-word ✓ chip, handled separately.
-          safeSendMessage({ type: 'spellcheck-fetch', method: 'POST', path: '/ignored', body: { item_id: parseInt(itemId) } });
-          // Also remove from sticky errors if present
-          if (btn.dataset.sticky) {
-            const stickyStored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_STICKY_KEY, r => resolve(r[PUB_SCAN_STICKY_KEY])));
-            const sticky = stickyStored || {};
-            delete sticky[itemId];
-            await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_STICKY_KEY]: sticky }, resolve));
-          }
-          // Re-render with same scan data
-          await renderPublicationResults(data);
-        } catch (err) {
-          console.error('[AdminDashboard] Failed to ignore item:', err);
-        }
-      });
-    });
-
-    // Wire up unignore buttons (↩) — remove item from ignored set and re-render
-    container.querySelectorAll('.ext-pubscan__unignore-btn').forEach(btn => {
-      wireButtonKeys(btn);
-      btn.addEventListener('click', async (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const itemId = btn.dataset.itemId;
-        if (!itemId) return;
-        try {
-          const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_IGNORED_KEY, r => resolve(r[PUB_SCAN_IGNORED_KEY])));
-          const ignored = stored || {};
-          delete ignored[itemId];
-          await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_IGNORED_KEY]: ignored }, resolve));
-          // L2: Remove from shared ignored list — Cloudflare Worker (fire-and-forget)
-          safeSendMessage({ type: 'spellcheck-fetch', method: 'DELETE', path: `/ignored?item_id=${encodeURIComponent(itemId)}` });
-          // Re-render with same scan data
-          await renderPublicationResults(data);
-        } catch (err) {
-          console.error('[AdminDashboard] Failed to unignore item:', err);
-        }
-      });
-    });
-  }
-
-  // Highlight the "Publicerbara föremål" nav link red/green based on scan results
-  function updatePublishableNavLink(criticalCount, warningCount) {
+  // Tint the "Publicerbara föremål" nav link while items need work before
+  // publishing (red if anything blocks, amber if only fixes), with the count
+  // and a jump to the card.
+  function updatePublishableNavLink(blockCount, fixCount) {
     const navLink = document.querySelector('a[href="/admin/sas/publishables"]');
     if (!navLink) return;
-
-    // Remove any previous badge
-    const oldBadge = navLink.querySelector('.ext-pubscan-nav-badge');
-    if (oldBadge) oldBadge.remove();
-
-    const hasCritical = criticalCount > 0;
-    const hasWarnings = warningCount > 0;
+    navLink.querySelector('.ext-pubscan-nav-badge')?.remove();
+    navLink.querySelector('.ext-pubscan-nav-arrow')?.remove();
     const icon = navLink.querySelector('i');
-
-    // Remove previous scroll arrow
-    const oldArrow = navLink.querySelector('.ext-pubscan-nav-arrow');
-    if (oldArrow) oldArrow.remove();
-
-    if (hasCritical || hasWarnings) {
-      const issueColor = hasCritical ? 'var(--aet-red)' : 'var(--aet-amber-deep)';
-      navLink.style.color = issueColor;
-      navLink.style.fontWeight = '600';
-      if (icon) icon.style.color = issueColor;
-      // Badge: critical shows count, warnings-only just a subtle nudge
-      const badge = document.createElement('span');
-      badge.className = 'ext-pubscan-nav-badge';
-      badge.textContent = hasCritical ? ` (${criticalCount} 🔴)` : ' (⚠)';
-      badge.style.cssText = `font-size: 11px; color: ${issueColor};`;
-      navLink.appendChild(badge);
-      // Scroll-down arrow to jump to scanner panel
-      const arrow = document.createElement('span');
-      arrow.className = 'ext-pubscan-nav-arrow';
-      arrow.textContent = ' ↓';
-      arrow.title = 'Visa publiceringskontroll';
-      arrow.style.cssText = 'cursor: pointer; font-size: 14px; color: var(--aet-blue); font-weight: 900; text-decoration: none;';
-      arrow.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const scrollToPanel = () => {
-          const panel = document.querySelector('.ext-pubscan');
-          if (!panel) return;
-          const y = panel.getBoundingClientRect().top + window.scrollY - 20;
-          window.scrollTo({ top: y, behavior: 'smooth' });
-        };
-        scrollToPanel();
-        setTimeout(scrollToPanel, 500);
-        setTimeout(scrollToPanel, 1200);
-      });
-      navLink.appendChild(arrow);
-    } else {
+    const n = blockCount + fixCount;
+    if (!n) {
       navLink.style.color = '';
       navLink.style.fontWeight = '';
       if (icon) icon.style.color = '';
+      return;
+    }
+    const color = blockCount ? 'var(--aet-red)' : 'var(--aet-amber-deep)';
+    navLink.style.color = color;
+    navLink.style.fontWeight = '600';
+    if (icon) icon.style.color = color;
+
+    const badge = document.createElement('span');
+    badge.className = 'ext-pubscan-nav-badge';
+    badge.textContent = ` (${n})`;
+    badge.title = `${n} föremål att åtgärda före publicering`;
+    badge.style.cssText = `font-size: 11px; color: ${color}; font-variant-numeric: tabular-nums;`;
+    navLink.appendChild(badge);
+
+    const arrow = document.createElement('span');
+    arrow.className = 'ext-pubscan-nav-arrow';
+    arrow.textContent = ' ↓';
+    arrow.title = 'Visa publiceringskontrollen';
+    arrow.style.cssText = 'cursor: pointer; font-size: 14px; color: var(--aet-blue); font-weight: 900;';
+    arrow.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('ext-pubscan')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    navLink.appendChild(arrow);
+  }
+
+  // The "Högvärde med fel" KPI tile follows the card's own count (which knows
+  // about ignored items and approved words) once the card has rendered.
+  function updateHighValueKpi(count) {
+    const tile = document.querySelector('.ext-kpi-card[href="#ext-pubscan"]');
+    if (!tile) return;
+    const num = tile.querySelector('.ext-kpi-card__count');
+    if (num) num.textContent = count;
+    tile.style.display = count ? '' : 'none';
+    if (!tile.dataset.extWired) {
+      tile.dataset.extWired = '1';
+      tile.addEventListener('click', () => pubscanCard?.showTab('todo'));
     }
   }
 
-  // ─── Publication Scanner: trigger & init ──────────────────────
+  // ─── Publication Scanner: the card ────────────────────────────
+  // Rendering and interaction live in modules/pubscan-card.js. This file only
+  // places the card, feeds it scan results and forwards progress.
+
+  let pubscanCard = null;
+  let pubscanCardPromise = null;
+
+  function getPubscanCard() {
+    if (pubscanCardPromise) return pubscanCardPromise;
+    pubscanCardPromise = (async () => {
+      const container = document.createElement('div');
+      container.className = 'ext-pubscan ext-animate-in';
+      container.id = 'ext-pubscan';
+      if (!insertPublicationContainer(container)) { pubscanCardPromise = null; return null; }
+      const { createPubscanCard } = await import(chrome.runtime.getURL('modules/pubscan-card.js'));
+      pubscanCard = createPubscanCard(container, {
+        storage: {
+          get: async keys => { try { return extensionAlive() ? await chrome.storage.local.get(keys) : {}; } catch (e) { return {}; } },
+          set: async obj => { try { if (extensionAlive()) await chrome.storage.local.set(obj); } catch (e) { /* stale context */ } },
+          remove: async keys => { try { if (extensionAlive()) await chrome.storage.local.remove(keys); } catch (e) { /* stale context */ } },
+        },
+        send: safeSendMessage,
+        employee: getCurrentEmployeeName,
+        openWordlist: openWordlistReview,
+        runScan: triggerPublicationScan,
+        updateNav: (block, fix, highValue) => {
+          updatePublishableNavLink(block, fix);
+          updateHighValueKpi(highValue);
+        },
+      });
+      return pubscanCard;
+    })();
+    return pubscanCardPromise;
+  }
+
+  async function loadScanCache() {
+    if (!extensionAlive()) return null;
+    try { return (await chrome.storage.local.get(PUB_SCAN_CACHE_KEY))[PUB_SCAN_CACHE_KEY] || null; }
+    catch (e) { return null; }
+  }
+
+  async function showLatestScan() {
+    const card = await getPubscanCard();
+    if (!card) return;
+    const cached = await loadScanCache();
+    if (cached && cached._version === PUB_SCAN_RESULT_VERSION) await card.render(cached);
+    else card.empty();
+  }
 
   function triggerPublicationScan() {
-    // If results are already showing, keep them visible and just add an inline spinner
-    if (!showInlineScanProgress('Skannar...')) {
-      // No results yet — show the full loading screen
-      renderPublicationLoading('Startar skanning...');
-    }
+    getPubscanCard().then(card => card?.progress('Startar kontrollen…'));
     safeSendMessage({ type: 'run-publication-scan' });
-  }
-
-  // Show scan progress next to the "Kör nu" button, keeping the current
-  // results (and any expanded group) on screen. Returns false when there is
-  // no results header to attach to.
-  function showInlineScanProgress(text) {
-    const header = document.querySelector('.ext-pubscan__header');
-    const runBtn = header?.querySelector('.ext-pubscan__run');
-    if (!runBtn) return false;
-    let progress = header.querySelector('.ext-pubscan__inline-progress');
-    if (!progress) {
-      runBtn.disabled = true;
-      runBtn.style.opacity = '0.5';
-      progress = document.createElement('span');
-      progress.className = 'ext-pubscan__inline-progress';
-      // runBtn lives inside .ext-pubscan__header-actions, so insert relative to
-      // its actual parent (not `header`, which is no longer its direct parent).
-      runBtn.parentNode.insertBefore(progress, runBtn);
-    }
-    progress.innerHTML = `<span class="ext-pubscan__spinner"></span> ${escapeHTML(text)}`;
-    return true;
   }
 
   // ─── "Granska ordlista" — whitelist review modal ────────────────────
@@ -1480,7 +802,7 @@
     overlay.innerHTML = `
       <div class="ext-wordlist-modal">
         <div class="ext-wordlist-header">
-          <span class="ext-wordlist-title">📖 Ordlista — godkända stavningar</span>
+          <span class="ext-wordlist-title">Ordlista – godkända stavningar</span>
           <button class="ext-wordlist-close" title="Stäng">✕</button>
         </div>
         <div class="ext-wordlist-body"><div class="ext-wordlist-loading">Hämtar ordlistan…</div></div>
@@ -1499,7 +821,7 @@
     const resp = await safeSendMessage({ type: 'spellcheck-fetch', method: 'GET', path: '/whitelist?status=all' });
     const rows = (resp?.success && Array.isArray(resp.data)) ? resp.data : null;
     if (!rows) {
-      body.innerHTML = '<div class="ext-wordlist-empty">Kunde inte hämta ordlistan (backend ej konfigurerad?).</div>';
+      body.innerHTML = '<div class="ext-wordlist-empty">Kunde inte hämta ordlistan just nu. Försök igen om en stund.</div>';
       return;
     }
     renderWordlistRows(body, rows);
@@ -1507,7 +829,7 @@
 
   function renderWordlistRows(body, rows) {
     if (rows.length === 0) {
-      body.innerHTML = '<div class="ext-wordlist-empty">Ordlistan är tom. Bekräfta ord via ✓ i publiceringskontrollen.</div>';
+      body.innerHTML = '<div class="ext-wordlist-empty">Ordlistan är tom. Ord hamnar här när någon trycker ”Ordet är rätt” i publiceringskontrollen.</div>';
       return;
     }
     const order = { pending: 0, active: 1, rejected: 2 };
@@ -1571,67 +893,44 @@
 
   async function initPublicationScanner() {
     try {
-      const cached = await new Promise(resolve => {
-        chrome.storage.local.get(PUB_SCAN_CACHE_KEY, r => resolve(r[PUB_SCAN_CACHE_KEY]));
-      });
-      if (cached && cached._version === 7) {
-        await renderPublicationResults(cached);
-      } else {
-        // Cache missing or from older version — discard and show empty
-        if (cached) chrome.storage.local.remove(PUB_SCAN_CACHE_KEY);
-        renderPublicationEmpty();
-      }
+      await showLatestScan();
     } catch (e) {
       console.error('[AdminDashboard] Publication scanner init failed:', e);
-      renderPublicationEmpty();
+      pubscanCard?.empty();
     }
   }
 
-  // Listen for background scan completion or failure — reload cache and re-render
+  // Background scan finished (or failed, or rechecked published items):
+  // show the latest stored result.
   chrome.runtime.onMessage.addListener((message) => {
-    if (message.type === 'publication-scan-complete' || message.type === 'publication-scan-failed' || message.type === 'sticky-recheck-complete') {
-      (async () => {
-        try {
-          const cached = await new Promise(resolve =>
-            chrome.storage.local.get(PUB_SCAN_CACHE_KEY, r => resolve(r[PUB_SCAN_CACHE_KEY]))
-          );
-          if (cached && cached._version === 7) {
-            await renderPublicationResults(cached);
-          } else {
-            renderPublicationEmpty();
-          }
-        } catch (e) {
-          console.error('[AdminDashboard] Failed to render after scan:', e);
-          renderPublicationEmpty();
-        }
-      })();
+    if (!extensionAlive()) return;
+    const t = message?.type;
+    if (t === 'publication-scan-complete' || t === 'publication-scan-failed' || t === 'sticky-recheck-complete') {
+      showLatestScan().catch(e => console.error('[AdminDashboard] Failed to render after scan:', e));
     }
   });
 
-  // Listen for scan progress updates from background service worker
+  // Scan progress from the background service worker ("Kontrollerar 12 av 62…").
+  // The card keeps the current list on screen and shows progress in its header.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (!extensionAlive()) return; // stale context after extension reload
-    if (area === 'local' && changes.publicationScanProgress) {
-      const progress = changes.publicationScanProgress.newValue;
-      if (progress) {
-        // Inline progress if results are visible (also for automatic scans —
-        // never wipe a list someone is working through), otherwise full loading screen
-        if (!showInlineScanProgress(progress)) renderPublicationLoading(progress);
-      }
-    }
+    const progress = area === 'local' && changes.publicationScanProgress?.newValue;
+    if (progress) getPubscanCard().then(card => card?.progress(progress));
   });
 
-  // Auto-rescan when tab becomes visible after being idle for 10+ minutes
+  // Coming back to the tab: recheck the item the reviewer just went to fix,
+  // and rescan the queue after 10+ idle minutes (respects enablePubScanner).
   let pubScanLastVisible = Date.now();
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      pubscanCard?.onVisible();
       const idleMinutes = (Date.now() - pubScanLastVisible) / 60000;
-      if (idleMinutes >= 10) {
-        safeSendMessage({ type: 'run-publication-scan', auto: true }); // automatic — respects the enablePubScanner setting
-      }
+      if (idleMinutes >= 10) safeSendMessage({ type: 'run-publication-scan', auto: true });
     }
     pubScanLastVisible = Date.now();
   });
+  // Back button from the edit page can restore this page from the bfcache.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) pubscanCard?.onVisible(); });
 
   // ─── 9. Warehouse Cost Widget ────────────────────────────────────
 

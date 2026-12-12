@@ -3,6 +3,8 @@
 Manual for the publication scanner on the Admin Dashboard (`/admin/sas`), as of 2026-12-12 (extension 1.9.0, spell version 8).
 
 > **Note:** on branch `feat/consensus-dictionary` the spellcheck in §4 is replaced by the two-tier consensus-dictionary check described in [docs/consensus-dictionary/BUILD-SPEC.md](docs/consensus-dictionary/BUILD-SPEC.md) §7b. The legacy pipeline described in §4 remains as a fallback. This manual describes the state before that change.
+>
+> **Note (2026-12-12):** the card, the grouping into error types, the ✓ chips and the ✕ ignore button described here have been replaced by the worklist redesign. It has one row per item, tabs, and red/amber/info levels. See [docs/PUBLICERINGSKONTROLL-UI-REDESIGN-SPEC.md](docs/PUBLICERINGSKONTROLL-UI-REDESIGN-SPEC.md), and §10 there for what was actually built.
 It describes how the scanner behaves **today** and does not propose fixes. Section 8 adds measurements on real listings, and section 10 lists facts relevant to building an Auctionet-specific dictionary.
 
 ---

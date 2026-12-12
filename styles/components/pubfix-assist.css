@@ -1,0 +1,77 @@
+/* Publiceringskontroll: edit-page helper bar (modules/pubfix-assist.js).
+   One quiet bar at the bottom of Auctionet's edit page: what is wrong, one
+   button that fixes it, and a reminder to save. */
+
+.ext-pubfix {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: var(--aet-z-panel);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 10px 10px 14px;
+  background: var(--aet-bg);
+  border: 1px solid var(--aet-border-strong);
+  border-radius: var(--aet-radius-lg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
+  font: 13px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--aet-text);
+  animation: ext-pubfix-in 0.2s ease-out;
+}
+.ext-pubfix--leaving { animation: ext-pubfix-out 0.18s ease-in forwards; }
+
+.ext-pubfix__icon { display: inline-flex; flex: none; }
+.ext-pubfix[data-tone="red"] .ext-pubfix__icon { color: var(--aet-red); }
+.ext-pubfix[data-tone="green"] .ext-pubfix__icon { color: var(--aet-green-text); }
+.ext-pubfix[data-tone="muted"] .ext-pubfix__icon { color: var(--aet-text-muted); }
+
+.ext-pubfix__text { margin: 0; min-width: 0; }
+.ext-pubfix__text strong { font-weight: 600; }
+
+.ext-pubfix__actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: 4px; }
+
+.ext-pubfix__btn,
+.ext-pubfix__close {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 5px 12px;
+  border: 1px solid var(--aet-border-strong); border-radius: var(--aet-radius);
+  background: var(--aet-bg); color: var(--aet-text);
+  font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.15s ease-out, border-color 0.15s ease-out;
+}
+.ext-pubfix__btn:hover,
+.ext-pubfix__close:hover { background: var(--aet-bg-hover); }
+.ext-pubfix__btn--primary { background: var(--aet-blue); border-color: var(--aet-blue); color: #fff; font-weight: 600; }
+.ext-pubfix__btn--primary:hover { background: var(--aet-blue-dark); border-color: var(--aet-blue-dark); }
+.ext-pubfix__close { border-color: transparent; color: var(--aet-text-secondary); }
+
+.ext-pubfix__btn:focus-visible,
+.ext-pubfix__close:focus-visible { outline: 2px solid var(--aet-blue); outline-offset: 2px; }
+
+.ext-pubfix .ext-pk-icon { display: block; }
+
+@keyframes ext-pubfix-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes ext-pubfix-out { to { opacity: 0; transform: translate(-50%, 8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ext-pubfix, .ext-pubfix--leaving { animation-duration: 0.01ms; }
+}
+
+/* Phones: pin to both edges (a fixed box at left:50% can only shrink into half
+   the screen), icon beside the text, actions on their own line. */
+@media (max-width: 600px) {
+  .ext-pubfix {
+    display: grid; grid-template-columns: auto 1fr; align-items: start;
+    left: 16px; right: 16px; bottom: 12px; width: auto; max-width: none; transform: none;
+    animation-name: ext-pubfix-in-m;
+  }
+  .ext-pubfix--leaving { animation-name: ext-pubfix-out-m; }
+  .ext-pubfix__icon { margin-top: 1px; }
+  .ext-pubfix__actions { grid-column: 1 / -1; margin-left: 0; justify-content: flex-end; }
+}
+@keyframes ext-pubfix-in-m { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ext-pubfix-out-m { to { opacity: 0; transform: translateY(8px); } }

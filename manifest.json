@@ -31,7 +31,8 @@
       ],
       "css": [
         "styles/tokens.css",
-        "styles.css"
+        "styles.css",
+        "styles/components/pubfix-assist.css"
       ]
     },
     {
@@ -76,7 +77,8 @@
       ],
       "css": [
         "styles/tokens.css",
-        "styles/components/admin-dashboard.css"
+        "styles/components/admin-dashboard.css",
+        "styles/components/pubscan-card.css"
       ],
       "run_at": "document_end"
     },

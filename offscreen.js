@@ -135,5 +135,13 @@ function parseEditPageFields(html) {
   const estEl = doc.querySelector('#item_current_auction_attributes_estimate');
   if (estEl) estimate = parseFloat(estEl.getAttribute('value')) || 0;
 
-  return { keywords, editTitle, artist, estimate };
+  // Auctionet category (selected option of the category select), used to tell
+  // coins/stamps/jewellery apart for the photo and gold rules. Optional: the
+  // rules fall back to the title's object word when this is empty.
+  let category = '';
+  const catSelect = doc.querySelector('select[id*="category"], select[name*="category"]');
+  const catOption = catSelect && (catSelect.querySelector('option[selected]') || null);
+  if (catOption) category = (catOption.textContent || '').trim();
+
+  return { keywords, editTitle, artist, estimate, category };
 }

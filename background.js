@@ -1,4 +1,4 @@
-import { runBackgroundPublicationScan, recheckStickyErrors, PUB_SCAN_STICKY_KEY } from './publication-scanner-bg.js';
+import { runBackgroundPublicationScan, recheckStickyErrors, recheckPublicationItem, PUB_SCAN_STICKY_KEY } from './publication-scanner-bg.js';
 
 // Background script startup
 
@@ -195,6 +195,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     runPublicationScanAndNotify({ skipCooldown: true, manual: !request.auto });
     sendResponse({ success: true });
     return false;
+  } else if (request.type === 'recheck-publication-item') {
+    // Dashboard: the reviewer came back from fixing one item — recheck just it.
+    const itemId = Number(request.itemId);
+    if (!Number.isInteger(itemId) || itemId <= 0) { sendResponse({ success: false }); return false; }
+    recheckPublicationItem(itemId)
+      .then(res => sendResponse({ success: !!res, ...(res || {}) }))
+      .catch(() => sendResponse({ success: false }));
+    return true;
   } else if (request.type === 'fetch-admin-html') {
     handleAdminHtmlFetch(request, sendResponse);
     return true;
