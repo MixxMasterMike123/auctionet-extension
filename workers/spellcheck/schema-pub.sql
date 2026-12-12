@@ -68,3 +68,65 @@ CREATE TABLE IF NOT EXISTS pub_pair_seen (
   PRIMARY KEY (item_id, pair)
 );
 CREATE INDEX IF NOT EXISTS idx_pub_pair_seen_at ON pub_pair_seen (at);
+
+-- ─── Published lots (src/published.js) ──────────────────────────────────────
+-- Spellcheck of Stadsauktion's LIVE lots on auctionet.com (cron 06:30 and 12:30
+-- Stockholm time, plus POST /published-scan/run). Same rule chain as the
+-- extension's Publiceringskontroll; spelling only.
+
+-- One row per lot that has ever had a red spelling issue.
+--   open     shown in the extension
+--   fixed    the cataloguer corrected it: same fingerprint (fp) and every flagged
+--            word gone from the text. fixed_at = when it was seen fixed.
+--   cleared  went away for another reason (dictionary, whitelist, rule switch,
+--            LanguageTool): never counted as a fix
+--   ended    left the live list while open: never counted as a fix
+-- A lot that gets a red issue again is re-opened: first_seen = now, fixed_at = NULL.
+CREATE TABLE IF NOT EXISTS pub_live_issues (
+  item_id      INTEGER PRIMARY KEY,          -- Auctionet item id
+  title        TEXT,                         -- public title without the artist
+  artist       TEXT,                         -- "JOHN CHRISTOFORO" from "JOHN CHRISTOFORO. …", or NULL
+  estimate     INTEGER,
+  ends_at      TEXT,                         -- ISO 8601 (API: unix seconds)
+  published_at TEXT,                         -- ISO 8601
+  bid_count    INTEGER NOT NULL DEFAULT 0,
+  url          TEXT,
+  issues_json  TEXT NOT NULL DEFAULT '[]',   -- red spellIssue objects (shown)
+  grey_json    TEXT NOT NULL DEFAULT '[]',   -- grey spell_kontrollera (logged, never shown)
+  fp           TEXT,                         -- dictionary|compounds|code|curated|split_compound fingerprint
+  first_seen   TEXT NOT NULL,
+  last_seen    TEXT NOT NULL,
+  status       TEXT NOT NULL CHECK (status IN ('open','fixed','cleared','ended')),
+  fixed_at     TEXT,
+  closed_at    TEXT                          -- when it left 'open', for any reason
+);
+CREATE INDEX IF NOT EXISTS idx_pub_live_issues_status ON pub_live_issues (status, ends_at);
+CREATE INDEX IF NOT EXISTS idx_pub_live_issues_first_seen ON pub_live_issues (first_seen);
+CREATE INDEX IF NOT EXISTS idx_pub_live_issues_fixed_at ON pub_live_issues (fixed_at);
+
+-- LanguageTool's rejected words per lot, keyed by a hash of the text sent: only
+-- new or changed lots go to LanguageTool. Rows of lots no longer live are
+-- deleted by each full run.
+CREATE TABLE IF NOT EXISTS pub_live_texts (
+  item_id    INTEGER PRIMARY KEY,
+  text_hash  TEXT NOT NULL,
+  lt_json    TEXT NOT NULL DEFAULT '[]',     -- [{ word, correction }]
+  checked_at TEXT NOT NULL
+);
+
+-- One row per run. finished_at NULL and ok NULL = running (holds the lock for
+-- 10 minutes); ok 0 = failed (error says why; 'interrupted' = never finished).
+CREATE TABLE IF NOT EXISTS pub_live_runs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind        TEXT NOT NULL CHECK (kind IN ('cron','manual','item')),
+  started_at  TEXT NOT NULL,
+  finished_at TEXT,
+  ok          INTEGER,
+  error       TEXT,
+  lots        INTEGER NOT NULL DEFAULT 0,    -- lots evaluated
+  flagged     INTEGER NOT NULL DEFAULT 0,    -- of those, open after the run
+  unchecked   INTEGER NOT NULL DEFAULT 0     -- LanguageTool failed: confirmer-free flags only
+);
+CREATE INDEX IF NOT EXISTS idx_pub_live_runs_started ON pub_live_runs (started_at);
+CREATE INDEX IF NOT EXISTS idx_pub_live_runs_ok ON pub_live_runs (ok, started_at);
+CREATE INDEX IF NOT EXISTS idx_pub_live_runs_kind ON pub_live_runs (kind, started_at);

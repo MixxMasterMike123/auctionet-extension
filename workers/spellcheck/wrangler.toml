@@ -23,9 +23,13 @@ enabled = true
 binding = "DICT"
 bucket_name = "auctionet-dictionary"
 
-# Hourly crawl, nightly compile (02:40 UTC), weekly house discovery (Mon 03:20 UTC).
+# Hourly crawl, nightly compile (02:40 UTC), weekly house discovery (Mon 03:20 UTC),
+# published-lots spellcheck at 06:30 and 12:30 Stockholm time: cron times are UTC,
+# so it fires at both candidates (04:30/05:30, 10:30/11:30) and src/published.js
+# runs only the one that is 06:xx/12:xx in Stockholm (winter and summer time).
+# Every cron here must also be in the map in scheduled() (src/index.js).
 [triggers]
-crons = ["7 * * * *", "40 2 * * *", "20 3 * * 1"]
+crons = ["7 * * * *", "40 2 * * *", "20 3 * * 1", "30 4,5,10,11 * * *"]
 
 # Workers Paid: crawl runs take ~2–3 min wall time; CPU is mostly tokenizing.
 [limits]

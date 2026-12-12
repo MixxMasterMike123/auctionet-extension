@@ -474,3 +474,18 @@ function fixKind(d, w, s) {
   const own = Math.max(svOcc(d, w), d.local.get(w) || 0, 1);
   return s.dist === 1 && s.occ >= T.FIX_MIN_COUNT && s.occ >= T.FIX_RATIO * own ? 'spelling' : 'check';
 }
+
+// ─── Text to check ──────────────────────────────────────────────────────────
+// An item's fields (title, description, condition) as the one text checkText
+// reads: tags out, spaces and tabs collapsed, line breaks kept, one field per
+// line so each field starts a sentence. Identical to the clean step in the
+// publication scanner's consensusSpellcheck (publication-scanner-bg.js); the
+// Worker's published-lots scan (workers/spellcheck/src/published.js) uses it
+// so both check exactly the same text.
+export function joinCheckFields(fields) {
+  return (fields || [])
+    .filter(Boolean)
+    .map(f => String(f).replace(/<[^>]*>/g, ' ').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').trim())
+    .filter(Boolean)
+    .join('\n');
+}

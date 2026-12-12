@@ -5,6 +5,7 @@
 //   - /cache     : per-item spellcheck results, keyed by item_id + text_hash
 //   - /ignored   : per-item "ignore all errors" flags
 //   - /whitelist : self-healing word whitelist (Phase 3)
+//   - /published-scan : spellcheck of the house's live lots (src/published.js)
 //
 // Auth model: shared bearer token, opt-in via the SPELLCHECK_API_TOKEN secret.
 //   - Secret SET   → every request except OPTIONS and GET / or /health must
@@ -21,6 +22,7 @@
 
 import { discover, crawl, compile, serveDictionary } from './dictionary.js';
 import { postEvents, getSummary, getSuppressions, postSuppression, deleteSuppression, getConfig, postConfig, postSeen, getRuleStats } from './pub.js';
+import { publishedScan, publishedCron, getPublishedResults, PUBLISHED_CRON } from './published.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -253,6 +255,39 @@ async function setWhitelistStatus(db, body) {
   return json({ ok: true, word: raw, status });
 }
 
+// ─── Published lots (src/published.js) ──────────────────────────────────────
+// POST /published-scan/run { item_id? }: runs now, synchronously. Kept alive
+// with waitUntil if the caller goes away, so the run still finishes and
+// records itself.
+async function runPublishedScan(env, ctx, body) {
+  let itemId = null;
+  if (body.item_id !== undefined && body.item_id !== null) {
+    itemId = Number(body.item_id);
+    if (!isPosInt(itemId)) return err('item_id must be a positive integer');
+  }
+  const scan = publishedScan(env, (m) => console.log(`[published] ${m}`), { itemId, kind: itemId ? 'item' : 'manual' });
+  ctx?.waitUntil?.(scan.catch(() => {}));
+  const res = await scan;
+  if (res.ok) return json({ ok: true, run: res.run });
+  if (res.status === 409) return err('already running', 409);
+  if (res.status === 429) return err('too soon', 429);
+  if (res.status === 502) return json({ ok: false, error: 'auctionet api unavailable' }, 502);
+  return json({ ok: false, error: 'scan failed' }, 500);
+}
+
+// GET /published-scan/results?now=ISO — `now` only moves the time windows
+// (weekend, last 7 days, weeks) for tests and simulation; it changes no data.
+async function getPublishedScanResults(db, url) {
+  let now = new Date();
+  const param = url.searchParams.get('now');
+  if (param) {
+    const t = Date.parse(param);
+    if (!Number.isFinite(t)) return err('now must be an ISO date');
+    now = new Date(t);
+  }
+  return json(await getPublishedResults(db, { now }));
+}
+
 // Bearer token check in constant time: both sides are hashed first, so the
 // comparison never short-circuits on the first differing byte (or on length).
 async function bearerMatches(request, secret) {
@@ -267,7 +302,7 @@ async function bearerMatches(request, secret) {
 
 // ─── Entry point ────────────────────────────────────────────────────────────
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
     }
@@ -384,6 +419,10 @@ export default {
         if (request.method === 'GET') return await getSuppressions(db, json);
         if (request.method === 'POST') return await postSuppression(db, body, json, err);
         if (request.method === 'DELETE') return await deleteSuppression(db, url, json, err);
+      } else if (path === '/published-scan/run') {
+        if (request.method === 'POST') return await runPublishedScan(env, ctx, body);
+      } else if (path === '/published-scan/results') {
+        if (request.method === 'GET') return await getPublishedScanResults(db, url);
       } else {
         return err('not found', 404);
       }
@@ -395,12 +434,16 @@ export default {
     }
   },
 
-  // Cron jobs (wrangler.toml [triggers]): hourly crawl, nightly compile, weekly discover.
+  // Cron jobs (wrangler.toml [triggers]): hourly crawl, nightly compile, weekly
+  // discover, and the published-lots scan (06:30 and 12:30 Stockholm time).
   async scheduled(event, env, ctx) {
     const log = m => console.log(`[dictionary] ${m}`);
+    // The published-lots trigger fires at both UTC candidates of each Stockholm
+    // time; publishedCron runs only the one that is 06:xx/12:xx there (DST-correct).
+    const published = (e) => publishedCron(e, m => console.log(`[published] ${m}`), event.scheduledTime);
     // Must match wrangler.toml [triggers]; an unknown schedule is an error, not a crawl.
-    const job = { '40 2 * * *': compile, '20 3 * * 1': discover, '7 * * * *': crawl }[event.cron];
-    if (!job) { console.error(`[dictionary] unknown cron "${event.cron}": update scheduled() in src/index.js`); return; }
-    ctx.waitUntil(job(env, log).catch(e => console.error(`[dictionary] ${event.cron} failed: ${e.message}`)));
+    const job = { '40 2 * * *': compile, '20 3 * * 1': discover, '7 * * * *': crawl, [PUBLISHED_CRON]: published }[event.cron];
+    if (!job) { console.error(`[cron] unknown cron "${event.cron}": update scheduled() in src/index.js`); return; }
+    ctx.waitUntil(job(env, log).catch(e => console.error(`[cron] ${event.cron} failed: ${e.message}`)));
   },
 };

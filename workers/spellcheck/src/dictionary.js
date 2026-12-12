@@ -14,7 +14,7 @@
 import { tokenize, buildDictionary, isKnown, COMPOUNDS } from '../../../modules/consensus-spellcheck.js';
 
 const API = 'https://auctionet.com/api/v2';
-const UA = 'Stadsauktion-Sundsvall-spellcheck/1.0';
+export const UA = 'Stadsauktion-Sundsvall-spellcheck/1.0';
 const PER_PAGE = 200;
 const RESULT_CAP = 10000;       // API: no result beyond offset 10 000 in any query
 const PAGES_PER_RUN = 120;      // API pages per hourly crawl run
@@ -30,7 +30,7 @@ const R2_LATEST = 'dictionary/latest.json';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const nowIso = () => new Date().toISOString();
 
-async function api(path) {
+export async function api(path) {
   const r = await fetch(`${API}${path}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, redirect: 'manual' });
   if (r.status >= 300 && r.status < 400) return null; // past the result cap → redirect
   if (!r.ok) throw Object.assign(new Error(`Auctionet API ${r.status} for ${path}`), { status: r.status });

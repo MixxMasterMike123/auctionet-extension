@@ -229,3 +229,74 @@ cd workers/spellcheck
 env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler d1 execute auctionet-spellcheck --remote --file=schema-pub.sql
 env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler deploy
 ```
+
+## Published lots (live spellcheck, 2026-12-12)
+
+The Publiceringskontroll checks the unpublished queue. This job checks the lots that are already **live** on auctionet.com, so errors that slipped through (over a weekend, say) are still caught. Code: `src/published.js`.
+
+Each run reads every live Stadsauktion lot (`/api/v2/items.json?company_id=48`, all pages) and runs the same rule chain as the extension's scanner: `checkText` with the latest R2 dictionary, the curated map and safe words from `modules/swedish-spellchecker.js`, the shared whitelist and rejected words (`spellcheck_whitelist`), and LanguageTool as confirmer. Then `spellIssue` and `levelIssues` apply the rule switches from `GET /config`. Only spelling is checked:
+
+- **Shown:** red spelling, missing spaces, särskrivning (`split_compound`), the missing hyphen (`compound_hyphen`), curated corrections.
+- **Logged, never shown:** grey `spell_kontrollera`. It is stored in `grey_json` on rows that also have a red issue, and listed in the run log.
+
+The public title is "ARTIST NAME. title". The artist is split off before the check: two or more upper-case words before ". ", with no digits and no comma. It is passed to `checkText` as the artist, like the extension's artist field.
+
+LanguageTool (the free public API) only gets lots whose text is new or changed. Results are cached per lot in `pub_live_texts`. Lots are batched up to about 18 KB per request and paced to at most 20 requests and about 75 KB per minute. If a batch fails, its lots count as `unchecked` for that run. They are checked without the confirmer, so only curated, rejected, särskrivning and missing-space flags can appear. An unchecked run never closes an open row.
+
+**Cron:** `30 4,5,10,11 * * *` (UTC). It runs only when it is 06:xx or 12:xx in Stockholm, so the scans happen at 06:30 and 12:30 local time in both winter and summer. Weekends are included. The other trigger of each pair logs "skipped" and returns.
+
+### Status rules (`pub_live_issues`, one row per lot that has ever had a red issue)
+
+| Situation | Result |
+|---|---|
+| Red issues, no row or row not open | `open`, `first_seen` = now, `fixed_at` = null |
+| Red issues, row open | issues, grey, `last_seen`, title/estimate/bids/end time and `fp` refreshed |
+| No red issues, row open, LanguageTool checked | `fixed` (with `fixed_at`) only if the fingerprint `fp` is unchanged and every flagged word is gone from the text; otherwise `cleared` (dictionary, whitelist, rule switch or LanguageTool change). Cleared rows are never counted as fixes. |
+| No red issues, row open, unchecked | stays `open` |
+| Full run, open row whose lot is no longer live | `ended` (not a fix). Skipped for one run if the list changed while it was being paged. |
+| Single-item run | updates only that lot; never ends other rows |
+
+`fp` = dictionary version, compounds version, `CHECK_VERSION`, curated map size, `rules.split_compound`, and the Worker's own check version.
+
+If any API page fails (HTTP error, network error or bad JSON), the run is recorded as failed and `pub_live_issues` is not touched. The previous results stay.
+
+**Runs** (`pub_live_runs`): a run that started less than 10 minutes ago and has not finished holds the lock, and a second run gets 409. A manual or item run cannot start within 60 s of the previous manual or item run (429). This guards the route while the token rollout is pending. A run that never finished is shown as `interrupted`.
+
+### Routes (behind the general token, like `/pub/*`)
+
+```bash
+BASE=https://auctionet-spellcheck.micke-016.workers.dev
+AUTH="Authorization: Bearer $SPELLCHECK_API_TOKEN"   # omit while the Worker is in open mode
+
+# Run now (synchronous). The body must be JSON, so send {} for a full run.
+curl -s -X POST "$BASE/published-scan/run" -H "$AUTH" -H 'content-type: application/json' -d '{}'
+# One lot only (the live list is still fetched: there is no single-lot endpoint)
+curl -s -X POST "$BASE/published-scan/run" -H "$AUTH" -H 'content-type: application/json' -d '{"item_id":5615627}'
+#   200 { ok: true, run: { id, kind, started_at, finished_at, lots, flagged, unchecked, opened, fixed, cleared, ended, … } }
+#   409 { error: "already running" }   429 { error: "too soon" }
+#   502 { ok: false, error: "auctionet api unavailable" }  (results unchanged)
+
+# Results for the extension. ?now=ISO only moves the time windows (tests, simulation); it changes nothing.
+curl -s "$BASE/published-scan/results" -H "$AUTH"
+curl -s "$BASE/published-scan/results?now=2026-12-14T07:00:00Z" -H "$AUTH"
+```
+
+`GET /published-scan/results` returns `{ lastRun, lastOk, rows, weekend, last7, weeks }`:
+
+- `lastRun` and `lastOk` come from full runs only (`cron` or `manual`). An item run updates its lot's row but is never reported here.
+- `rows` are the open rows, sorted by `ends_at` and then by estimate (highest first).
+- `weekend` is set only on a Monday in Stockholm. It covers Saturday 00:00 to Monday 00:00, Stockholm time (DST-correct). `found` is rows first seen in that window; `fixed` is those of them now fixed.
+- `last7` is the same for the last 7 days.
+- `weeks` lists the last 6 ISO weeks (`"2026-W50"`, Stockholm dates). `found` counts `first_seen` in each week and `fixed` counts `fixed_at` in each week.
+
+### Deploy order
+
+Apply the schema first: the three tables (`pub_live_issues`, `pub_live_texts`, `pub_live_runs`) are in `schema-pub.sql`, which is safe to re-run. Then deploy, which also registers the new cron.
+
+```bash
+cd workers/spellcheck
+env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler d1 execute auctionet-spellcheck --remote --file=schema-pub.sql
+env -u CLOUDFLARE_API_TOKEN -u CLOUDFLARE_ACCOUNT_ID npx wrangler deploy
+```
+
+The first run sends every live lot to LanguageTool (about 600 lots, ~85 KB), which takes 1–2 minutes because of the pacing. Later runs only send new or changed lots. Tests: `node workers/spellcheck/test/published.test.mjs`. They use no network; D1 runs on node:sqlite.
