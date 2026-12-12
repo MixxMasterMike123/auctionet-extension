@@ -1,0 +1,3670 @@
+{
+"captured": "2026-12-12",
+"source": "auctionet api v2 company_id=48 ended pages 20-23; LanguageTool sv TYPOS,SPELLING",
+"items": [
+{
+"id": 5439569,
+"artist": "",
+"text": "VASER och FAT, porslin, bl.a Einar Luterkort, Upsala Ekeby.\n2 vaser höjd 12 - 15 cm. Fat diameter 32 cm.\nBruks- och åldersrelaterat slitage. Repor förekommer.",
+"lt": [
+{
+"word": "bl.a",
+"correction": "bl.a."
+},
+{
+"word": "Luterkort",
+"correction": "Kortslutet"
+},
+{
+"word": "Upsala",
+"correction": "Uppsala"
+}
+]
+},
+{
+"id": 5470073,
+"artist": "BRUNO MATHSSON",
+"text": "Fåtölj, \"Jetson\", Dux.\nKromad benställning med stomme av canvas med detaljer av grönt läder. Klädd i svart läder. Rygghöjd 97, sitthöjd ca 44 cm.\nBruks- och åldersrelaterat slitage. Märken förekommer.",
+"lt": [
+{
+"word": "Jetson",
+"correction": "Jenson"
+},
+{
+"word": "Dux",
+"correction": "Lux"
+}
+]
+},
+{
+"id": 5467426,
+"artist": "",
+"text": "KARMSTOLAR/FÅTÖLJER, ett par, mahogny. 196/70-tal.\nLöstagbara klädda dynor. Sitthöjd 42, rygghöjd 75, bredd ca 74 cm.\nBruks- och åldersrelaterat slitage. Märken på trä.",
+"lt": []
+},
+{
+"id": 5466136,
+"artist": "BJÖRN WIINBLAD",
+"text": "Vaser, 3 st, porslin, Rosenthal.\nHöjd 11,5 - 18 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+}
+]
+},
+{
+"id": 5465374,
+"artist": "",
+"text": "(2510-244) HÄNGE, Sterling silver, fornnordisk design, Guld Carlsen. 1900-tal.\nHänge, höjd 45 mm, kedja \"pansarlänk\", längd ca. 80 cm. Vikt 25 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5265602,
+"artist": "",
+"text": "BYRÅ, bemålat trä, Swedish grace. 1900-talets första halva.\nByrå av bemålat trä, Swedish Grace, tre lådor. Längd 100, bredd 45, höjd 66 cm.\nBruks- och åldersrelaterat slitage. Keys missing.",
+"lt": [
+{
+"word": "missing",
+"correction": "bissing"
+}
+]
+},
+{
+"id": 5491979,
+"artist": "FAT",
+"text": "\"Musselmalet\", helblond, 1062, Royal Copenhagen, Danmark.\nDiameter 25 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5500638,
+"artist": "KARL ERIK EKSELIUS",
+"text": "Stolar, 4 st, teak, JOC Möbler, Vetlanda 1900-tal.\nSitthöjd 44, rygghöjd 94 cm.\nSlitage, klädsel med kraftigt slitage och fläckar, torkad stoppning.",
+"lt": [
+{
+"word": "JOC",
+"correction": "JOX"
+}
+]
+},
+{
+"id": 5465561,
+"artist": "",
+"text": "KAFFEKOPPAR, med fat, 8 st, \"Amapola\", porslin, Villeroy & Boch, Tyskland.\n8 koppar, höjd ca 7 cm 8 kaffefat, diameter ca 16,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5465373,
+"artist": "",
+"text": "(2510-243) HALSRING, silver, 1900-tal.\nDiameter 104 mm. Vikt 11 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5491938,
+"artist": "",
+"text": "UPPLÄGGNINGSFAT, \"Musselmalet, nr 1148, helblond, Royal Copenhagen, Danmark.\nLängd 36,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5466060,
+"artist": "ROSEMARIE BENEDIKT",
+"text": "Lockdosa, porslin, Villeroy & Boch.\nHöjd ca 12 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5465542,
+"artist": "HANNA WERING",
+"text": "Skålar, 4 st, \"Kulinara\", porslin, Rörstrand.\nDiameter ca 16,5 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Kulinara",
+"correction": "Kulinarisk"
+}
+]
+},
+{
+"id": 5491724,
+"artist": "",
+"text": "BORDSLAMPA, sten, mässing. 1900-tal.\nHöjd 33 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5384585,
+"artist": "",
+"text": "SKÅP, art deco, bonad björk, 1930-tal.\nLängd 131, djup 43, höjd 124 cm.\nSlitage, repor, stötmärken Key/keys included.",
+"lt": [
+{
+"word": "deco",
+"correction": "demo"
+},
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+},
+{
+"word": "keys",
+"correction": "Keys"
+}
+]
+},
+{
+"id": 5465371,
+"artist": "",
+"text": "(2510-241) ÖRHÄNGEN, silver och förgyllt silver, \"folklore\", Norge.\nSkruvmekanism. Diameter 23 mm, höjd 42 mm.Vikt 6,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5505893,
+"artist": "SELMA LAGERLÖF",
+"text": "12 volymer, samlade verk, Albert Bonniers förlag, Stockholm 1940/50-tal.\nCa 19 x 12,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5505570,
+"artist": "BENGT ÅBERG",
+"text": "Fåglar, litografi, signerad och numrerad 59/90.\nBildmått 69 x 56 cm. Ram 83 x 71 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5498674,
+"artist": "",
+"text": "KAMERA, med objektiv mm..., FED (ФЭД), Sovjetunionen, 1900-tal.\nKamerahus längd ca 13,5 cm 6 objektiv höjd ca 2 - 6 cm Ljusmätare mm..\nSlitage, ej genomgånget och funktionstestat.",
+"lt": [
+{
+"word": "FED",
+"correction": "FET"
+}
+]
+},
+{
+"id": 5505436,
+"artist": "",
+"text": "VÄGGLAMPETT, i form av träd, metall, 1900-tal.\nFör 2 ljus ca 32, höjd 16 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5498093,
+"artist": "",
+"text": "SYRGASMÄTARE, modell Treb-25, AGA, 1900-tal.\nNr. 2780, längd 16,5, höjd ca 10,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5505465,
+"artist": "BENGT ÅBERG",
+"text": "\"Skvader\", litografi, signerad och numrerad 362/375.\nBladmått 51 x 62 cm.\nOramad.",
+"lt": [
+{
+"word": "Oramad",
+"correction": "Ramad"
+}
+]
+},
+{
+"id": 5500687,
+"artist": "",
+"text": "STOLAR 10, st, nyrenässans, 1800-talets senare del.\nRygghöjd 114, sitthöjd 48 cm.\nSlitage, avslag, märken, repor. vissa stolar rangliga.",
+"lt": []
+},
+{
+"id": 5494684,
+"artist": "",
+"text": "REKLAMSKYLT med belysning, Radiola TV, 1900-talets andra hälft.\nMed fäste, längd 96, bredd 56, djup 26 cm.\nBruks- och åldersrelaterat slitage. Ej funktionstestad, ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "Radiola",
+"correction": "Radiala"
+}
+]
+},
+{
+"id": 5466176,
+"artist": "",
+"text": "SKEPPSUR, \"Royal Ocean Ship´s Bell\"; quartz, mässing, Schatz, 19/2000-tal.\nDiameter ca 18 cm.\nEj funktionstestad.",
+"lt": [
+{
+"word": "Royal",
+"correction": "Royalty"
+},
+{
+"word": "Ship",
+"correction": "Shop"
+}
+]
+},
+{
+"id": 5467540,
+"artist": "",
+"text": "STOLAR, 4 st, leksandsmodell. 1900-talets mitt.\nSitthöjd 44, rygghöjd 85 cm.\nBruks- och åldersrelaterat slitage. Senare bemålade. Märken, färgbortfall.",
+"lt": []
+},
+{
+"id": 5417572,
+"artist": "OIDENTIFIERAD KONSTNÄR",
+"text": "Kvinna med krus, olja på pannå, signerad.\nMått 36 x 29 cm. Ram 56 x 49 cm.\nYtslitage, smärre repor förekommer.",
+"lt": [
+{
+"word": "Ytslitage",
+"correction": "Slitage"
+}
+]
+},
+{
+"id": 5498022,
+"artist": "",
+"text": "HJÄLM, plåt, Tyskland, 1900-talets första hälft.\nLängd 28, höjd ca 15,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5428946,
+"artist": "ANDERS LIDÉN",
+"text": "Figur i profil, akryl på papper, signerad.\nMått 83 x 50 cm. Ram 88 x 55 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5470890,
+"artist": "HERTHA BENGTSSON",
+"text": "kanna och assietter, 5 delar, porslin, \"Blå Eld\" Rörstrand.\nKanna höjd 18 cm. 4 assietter diameter 19 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5439640,
+"artist": "",
+"text": "BORDSPENDYL, sten och förgylld metall, Louis XVI-stil, 18/1900-tal.\nPendel och nyckel medföljer, höjd ca 45 cm.\nSlitage, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5429552,
+"artist": "",
+"text": "TIDNINGSSTÄLL, rotting och bambu, 1900-tal.\nLängd 46, bredd 23, höjd 53 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5486851,
+"artist": "",
+"text": "BORDSUPPSATS, glas, metall, 1900-tal.\nHöjd 28, 5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5493742,
+"artist": "BERTIL VALLIEN",
+"text": "Glasskulptur, \"Flodhäst\", ur serien Zoo, Boda.\nLängd 22 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5496330,
+"artist": "",
+"text": "TRÅG, allmoge, 1800-tal.\nBemålad i röd ton. Längd 68 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5493584,
+"artist": "",
+"text": "KAFFEKOPPAR med FAT, 20 delar, porslin, nr 1/719, \"Musselmalet\" Royal Copenhagen, Danmark.\n10 kaffefat, diameter 12,5 cm. 10 kaffekoppar, höjd 6,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5437061,
+"artist": "BENGT ÅBERG",
+"text": "Kvinna med blomma, litografi, signerad och numrerad 36/150.\nMått 63 x 49,5 cm. Ram 78 x 62 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5361338,
+"artist": "",
+"text": "KAFFESKEDAR, silver, dekor av älg, Bror Schalin, Östersund. 1961.\nLängd 11 cm. Vikt 66 gram.\nBruks- och åldersrelaterat slitage. Repor.",
+"lt": [
+{
+"word": "Schalin",
+"correction": "Schelin"
+}
+]
+},
+{
+"id": 5490318,
+"artist": "EUGEN TROST",
+"text": "Bricka, porslin, Gefle, 1958.\nCa 51 x 36 cm.\nBruks- och åldersrelaterat slitage, glasyrkrackeleringar.",
+"lt": []
+},
+{
+"id": 5490549,
+"artist": "",
+"text": "VÄGGHYLLA, 5 delar, Stringmodell, 1900-talets andra hälft.\n2 gavlar, höjd ca 76 cm 2+1 hyllplan ca 78 x 20 cm.\nSlitage, repor fläckar, lådhållare, med avslag, gummering med skador.",
+"lt": [
+{
+"word": "Stringmodell",
+"correction": "Modellerings-"
+},
+{
+"word": "lådhållare",
+"correction": "vadhållare"
+}
+]
+},
+{
+"id": 5465455,
+"artist": "",
+"text": "KONSOLBORD, med läderklädd skiva, engelsk stil, 1900-talets andra hälft.\nLängd 74, djup 38, höjd 75 cm.\nSlitage, repor, reva i läder.",
+"lt": []
+},
+{
+"id": 5461814,
+"artist": "",
+"text": "HALLBYRÅ, teak, 1950/60-tal.\nLängd 64,5, djup 33,5, höjd 79 cm.\nSlitage, repor, stötmärken.",
+"lt": [
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+}
+]
+},
+{
+"id": 5496490,
+"artist": "",
+"text": "KNOPPBRÄDA furu, 18/1900-tal.\nLängd 157 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5486422,
+"artist": "",
+"text": "PIEDESTAL, förgyllt trä, två stenskivor, 1900-tal.\nHöjd 48 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5470971,
+"artist": "BØRGE MOGENSEN",
+"text": "Bokhylla, med vitrindel, \"Öresund\", Karl Andersson & Söner, 1900-talets andra hälft.\nTvådelad. Övre de med vitrin, nedre del med åtta draglådor. Längd 135, bredd 46, höjd 185 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "vitrindel",
+"correction": "vindel"
+}
+]
+},
+{
+"id": 5418025,
+"artist": "",
+"text": "SOFFA, rokokostil, 1900-tal.\nLängd 143, sitthöjd 43, rygghöjd 96 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5435646,
+"artist": "",
+"text": "SKEPPSLJUSSTAKAR, 2 st, mässing, 1900-tal.\nHöjd ca 18 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5462261,
+"artist": "GUSTAV BLOMSTERBERG",
+"text": "Sideboard, \"Elegant\", valnöt med granitskiva, Miljögården, 2000-tal.\nLängd 181, djup 41, höjd 80 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5497421,
+"artist": "ERIK WÖRTZ",
+"text": "Hörnbord, \"Kombi II\", ek, IKEA.\nCa 80 x 80, höjd 28 cm.\nBruks- och åldersrelaterat slitage, fläckar.",
+"lt": []
+},
+{
+"id": 5493596,
+"artist": "",
+"text": "TALLRIKAR, 4 st, helblond, nr1/1084, \"Musselmalet\", Royal Copenhagen, Danmark.\nDiameter 25 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "nr1",
+"correction": "nr"
+},
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5486566,
+"artist": "",
+"text": "MATSERVIS, 57 delar, porslin, \"Serenad\", Rörstrand.\n12 tallrikar diameter 25 cm. 12 djupa tallrikar diameter 23,5 cm. 11 tallrikar diameter 21 cm. 12 assietter diameter 17,5 cm. 4 uppläggningsfat längd 26 - 37 cm. 4 skålar oval form längd 23 - 29 cm. Kanna höjd 19 cm. Såskanna längd 23 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5449655,
+"artist": "BERTIL VALLIEN",
+"text": "Ljuskrona, glas, smide. Boda glasbruk.\nMed 6 armar och ljushållare. En elektrifierad invändig ljuspunkt. Diameter 48, total höjd ex sladd 72 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5462513,
+"artist": "",
+"text": "YTTERFODER, porslin, Prins Eugens Waldermarsudde, Gustavsberg.\nHöjd 13, diameter 26 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Waldermarsudde",
+"correction": "Waldemarsudde"
+}
+]
+},
+{
+"id": 5500253,
+"artist": "",
+"text": "KOLVÄMNEN, valnöt. 1900-tal.\nLängd 120,5, bredd 23, höjd 7 cm.\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5493747,
+"artist": "",
+"text": "PÄLSJACKA, dam, fuskpäls. 1900-tal.\nRygglängd 66, bröstvidd 50 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5495951,
+"artist": "",
+"text": "LAGGKÄRL, 2 st, allmoge, 1800-tal.\nHöjd 25 - 32 cm. Bemålade i röd respektive i blå ton.\nBruks- och åldersrelaterat slitage. Färgsläpp.",
+"lt": []
+},
+{
+"id": 5361337,
+"artist": "",
+"text": "RING, 18k guld, med röd sten, 1907.\nStorlek/innerdiameter 17 mm. Bruttovikt 1,3 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5490294,
+"artist": "GINO RUGGERI",
+"text": "Skulptur, \"Vår\", patinerad gips, signerad i godset.\nHöjd ca 60 cm.\nSlitage, färgbortfall, repor.",
+"lt": []
+},
+{
+"id": 5461780,
+"artist": "ANDERS PEHRSON",
+"text": "Bordslampa, \"Knubbling\", Ateljé Lyktan.\nStomme i brunlackerad metall, skärm i vit akryl. Höjd 56, diameter 42 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Knubbling",
+"correction": "Snubbling"
+}
+]
+},
+{
+"id": 5500132,
+"artist": "",
+"text": "SPEGEL, Gustaviansk stil. 1900-tal.\nCa 110 x 140 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5486811,
+"artist": "",
+"text": "VÄGGPLAKETT, porslin, flanörer, Lis Müller, Rosenthal. 1900-tal.\nMärkt Rosenthal Handmalerei Germany. Mått med ram 34 x 39 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+},
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+},
+{
+"word": "Germany",
+"correction": "German"
+}
+]
+},
+{
+"id": 5490171,
+"artist": "",
+"text": "LJUSSTAKAR, 1 par, mässing och porslin, Skultuna, 1980.\nHöjd ca 20 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5461856,
+"artist": "",
+"text": "GALLERIMATTA, Persisk, 394 x 84 cm.\nPolykrom trädgårdsmönstrad med figurala inslag.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5502021,
+"artist": "",
+"text": "LJUSKRONA, plafondmodell, 1900-talets andra hälft.\nDiameter ca 52 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5461851,
+"artist": "ANDERS PEHRSON",
+"text": "Golvlampa, \"Knubbling\", Ateljé Lyktan Åhus, 1900-talets andra hälft.\nHöjd ca 125 cm.\nBruks- och åldersrelaterat slitage, skruv saknas vid strömbrytare, ej funktionstestad.",
+"lt": [
+{
+"word": "Knubbling",
+"correction": "Snubbling"
+}
+]
+},
+{
+"id": 5361336,
+"artist": "",
+"text": "SILVERMYNT, Sverige. 1900-tal.\n1 2 kr 1933. 2 2 kr 1953 och -56. 1 1 kr 1936, 12 1 kr 1942 - 1968. 2 50 ör 1955-56, 1 25 öre 1956. 6 10 öre 1940/50-tal.\nSlitage.",
+"lt": []
+},
+{
+"id": 5471243,
+"artist": "",
+"text": "TAKLAMPA, Art Deco, 1930-tal.\nStomme i trä med detaljer i kromad metall. Fem ljusarmar med kupor av glas. Höjd 55, diameter 65 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Deco",
+"correction": "Demo"
+}
+]
+},
+{
+"id": 5487058,
+"artist": "",
+"text": "YTTERFODER/VINKYLARE, mässing 1900-tal.\nHöjd 27 cm.\nSlitage, märken ytsmuts.",
+"lt": [
+{
+"word": "ytsmuts",
+"correction": "smutsats"
+}
+]
+},
+{
+"id": 5462093,
+"artist": "ANDERS PEHRSON",
+"text": "Taklampa, \"Bumling\", mässing, Ateljé Lyktan, Åhus.\nDiameter ca 40 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5490355,
+"artist": "",
+"text": "LJUSSTAKAR, 7 st, mässing, 1900-tal.\nHöjd ca 7 - 15,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5428836,
+"artist": "ANDERS LIDÉN",
+"text": "Komposition, blandteknik på papper, signerad.\nBladmått 48 x 38 cm. Ram 67 x 56 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5499984,
+"artist": "",
+"text": "FÅTÖLJ, teak, Bröderna Andersson, 1900-talets mitt.\nMed grön stoppad textil. Rygghöjd 68, sitthöjd 41 cm.\nBruks- och åldersrelaterat slitage. Torkad stoppning.",
+"lt": []
+},
+{
+"id": 5462022,
+"artist": "",
+"text": "BADRUMSSKÅP, furu, AB Nordisk Present Östersund.\nLängd 38,5, djup 14,5, höjd 63,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5490342,
+"artist": "",
+"text": "NATTLJUSSTAKAR, 1 par, mässing, nr. 68, Skultuna, 1980.\nHöjd ca 11 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5490231,
+"artist": "",
+"text": "LOCKURNOR, 2 st, porslin, Thomas Ivory, Bavaria, Tyskland.\nHöjd ca 38 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Bavaria",
+"correction": "Varierbar"
+}
+]
+},
+{
+"id": 5496503,
+"artist": "",
+"text": "KNOPPBRÄDA furu, 18/1900-tal.\nLängd 157 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5497406,
+"artist": "ERIK WÖRTZ",
+"text": "Blomsterbänk, ek, IKEA.\nLängd 80, bredd 35, höjd 28 cm.\nBruks- och åldersrelaterat slitage, fläckar.",
+"lt": []
+},
+{
+"id": 5496349,
+"artist": "",
+"text": "TRÅG, allmoge, 1800-tal.\nLängd 62 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5493591,
+"artist": "",
+"text": "TALLRIKAR, 4 st, helblond, nr 1/1084, \"Musselmalet\", Royal Copenhagen, Danmark.\nDiameter 25 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5462174,
+"artist": "KJELL ENGMAN",
+"text": "Vas, glas, \"Fossil\", Kosta Boda, signerad.\nOval form. Höjd 23, bredd 24 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5486248,
+"artist": "",
+"text": "LAMPBORD, engelsk stil, 1900-tal.\nDiameter ca 49, höjd 47 cm.\nSlitage, repor, märken.",
+"lt": []
+},
+{
+"id": 5495202,
+"artist": "",
+"text": "SABELBAJONETT, m/ 1815-20, för fältjägare, Sverige.\nMärkt: \"14 CGF MM\" Handskydd, tumring och korg i mässing. Grepp i trä och lädersvepning. Lång, lätt böjd kling med förstärkt rygg, längd 61, totallängd 74 cm.\nSlitage. Märken. Repor.",
+"lt": [
+{
+"word": "tumring",
+"correction": "tumling"
+}
+]
+},
+{
+"id": 5496002,
+"artist": "",
+"text": "KARTA, tryck, \"Karta öfver Staden Sundsvall med dertill lydande ägor, år 1857\", numrerad 170/285, 1900-tal.\nMått 56 x 39 cm. Ram 61 x 41 cm.\nEj examinerad ur ram.",
+"lt": [
+{
+"word": "öfver",
+"correction": "över"
+},
+{
+"word": "dertill",
+"correction": "därtill"
+}
+]
+},
+{
+"id": 5495690,
+"artist": "",
+"text": "PRISPOKAL, silver, GAB, 1927.\nHöjd ca 9,5 cm, vikt ca 90g.\nSlitage, gravyr.",
+"lt": [
+{
+"word": "GAB",
+"correction": "BAG"
+}
+]
+},
+{
+"id": 5461264,
+"artist": "",
+"text": "(2510-236) HÄNGE med CORDELLKEDJA, silver, nallebörn. 1900-tal.\nHänge, höjd 42 mm. Kedja längd ca 60 cm. Vikt 16,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "nallebörn",
+"correction": "nallebjörn"
+}
+]
+},
+{
+"id": 5486083,
+"artist": "",
+"text": "MATSALSSKÅP, 1900-talets andra hälft.\nLängd 114, djup 48,5, höjd 171 cm.\nSlitage, repor, begynnande sprickbildning Key/keys included.",
+"lt": [
+{
+"word": "keys",
+"correction": "Keys"
+}
+]
+},
+{
+"id": 5495717,
+"artist": "",
+"text": "GALLERSKÅL, silver, svenska importstämplar, 1900-tal.\nLängd ca 15,5 cm, vikt ca 110g.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5496365,
+"artist": "INGEMAR WILLGERT",
+"text": "\"Trädgårdsmuren\", olja på pannå, signerad och numrerad 1968.\nMotivyta ca 13,5 x 27,5 cm, rammått 20 x 34,5 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5494356,
+"artist": "",
+"text": "(2610-205) ARMBAND, silver, \"fiskbenslänk\", Italien. 1900-tal.\nLängd 18,5 gram. Vikt 10 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5495622,
+"artist": "THOMAS DAM",
+"text": "Troll, 8 st, plast, 1900-talets andra hälft.\nHöjd ca 4 - 12 cm.\nBruks- och åldersrelaterat slitage. ett troll med löst hår.",
+"lt": []
+},
+{
+"id": 5303618,
+"artist": "",
+"text": "MATSERVIS, 61 delar, \"Maria Classic\", Rosenthal, Tyskland.\n12 st mattallrikar, diameter 25 cm. 12 st entrétallrikar, diameter 22 cm. 12 st djupa tallrikar, diameter 22 cm. 1 st uppläggningsskål, diameter 25 cm. 5 st uppläggningsfat, längd 25 - 39 cm. 1 st såsskål, längd 23 cm. 1 st såssnipa, 18,5 cm. 10 st äggkoppar, höjd 6 cm. 4 st smörfat, diameter 10,5 cm. 2 st salt och peppar, höjd 5 cm. 2 st ljusstakar, höjd 6 cm.\nNyskick / oanvänd.",
+"lt": [
+{
+"word": "Classic",
+"correction": "Niclas"
+},
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+},
+{
+"word": "smörfat",
+"correction": "smörat"
+}
+]
+},
+{
+"id": 5486175,
+"artist": "",
+"text": "GOLVLAMPA, barockstil, metall, 1900-talets andra hälft.\nHöjd ca 168 cm.\nBruks- och åldersrelaterat slitage, lös skärmknopp, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5495858,
+"artist": "MARGIT LJUNG",
+"text": "Frälsningssoldater, träsnitt, signerad och numrerad 12/25.\nMått 22,5 x 18,5 cm. Ram 56 x 44 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5486284,
+"artist": "",
+"text": "VITRINSKÅP, Holländsk barockstil, 1900-tal.\nTvådelat. Riklig intarisadekor, längd 105, djup 50, höjd 216 cm.\nBruks- och åldersrelaterat slitage, smärre fanérskador Key/keys included.",
+"lt": [
+{
+"word": "fanérskador",
+"correction": "fanerskador"
+},
+{
+"word": "keys",
+"correction": "Keys"
+}
+]
+},
+{
+"id": 5496885,
+"artist": "",
+"text": "LANTERNA, koppar och glas, märkt HG, 1900-tal.\nLängd 28, djup 25, höjd 42 cm Brickmärkt med tre kronor SE 11876.\nBruks- och åldersrelaterat slitage. ägarmärkning på glas.",
+"lt": []
+},
+{
+"id": 5358150,
+"artist": "ACKE ÅSLUND",
+"text": "Motiv från Arholma, teckning, monogramsignerad och daterad 1914.\nMotivyta ca 23 x 34 cm, rammått ca 40 x 48 cm\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5494327,
+"artist": "",
+"text": "CRÈMEKOPP med lock och fat, porslin, Flora Danica, Royal Copenhagen, Danmark.\nFat nummer 3515, koppen nummer 3514, lock nummer 3514. Höjd inklusive fat och kopp 8 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Danica",
+"correction": "Dania"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5482695,
+"artist": "",
+"text": "TAKLAMPA, modell A 3445, Swedish Modern, ASEA/CEBE.\nGlas och metall, diameter ca 30, höjd 55 cm.\nBruks- och åldersrelaterat slitage, hårspricka vid kupfäste.",
+"lt": []
+},
+{
+"id": 5482754,
+"artist": "BERTIL WIDBRANDT",
+"text": "Orrar i landskap, olja på duk, signerad.\nMotivyta ca 44,5 x 53,5 cm, rammått ca 59 x 68 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5495929,
+"artist": "",
+"text": "TRÅG 2 st, allmoge, 1800-tal.\nLängd 57 - 60 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5413146,
+"artist": "ALEXANDER TOLSTOY",
+"text": "Porträtt, olja på duk, signerad.\nMotivyta ca 55 x 46 cm, rammått ca 80 x 71 cm\nRamskador.",
+"lt": []
+},
+{
+"id": 5495994,
+"artist": "WILHELM HUNDT",
+"text": "Lapporten/Tjuonavagge, olja på duk, signerad.\nMotivyta ca 57 x 65, rammått ca 68 x 76 cm\nFärgen krackelerad.",
+"lt": []
+},
+{
+"id": 5495911,
+"artist": "",
+"text": "TABURETT, Gustaviansk stil, 1900-tal.\nbemålad trä, mocca. Höjd 43, sittyta 46 x 46 cm.\nBruks- och åldersrelaterat slitage. ett dekorelement saknas.",
+"lt": [
+{
+"word": "mocca",
+"correction": "mocka"
+}
+]
+},
+{
+"id": 5496342,
+"artist": "INGEMAR WILLGERT",
+"text": "\"Forsen i Boulognern\", olja på pannå, signerad och daterad 1967.\nMotivyta ca 17 x 42 cm, rammått ca 24,5 x 50 cm\nInga anmärkningar.",
+"lt": [
+{
+"word": "Boulognern",
+"correction": "Bourgogne"
+}
+]
+},
+{
+"id": 5495659,
+"artist": "ELLEN KITOK-ANDERSSON",
+"text": "Brosch, rotarbete, signerad.\nDiameter 5 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5151006,
+"artist": "",
+"text": "LADDUTRUSTNING, för bl.a. Kulutdragare 30-0 och 9.3 x 62. 1990-talets slut.\nHyllspress, Rock Chucke bordsmontage. Krutvåg 5-10. Smörjsats. Kruttratt. Krutrucklar. Kulutdragare. Hylsbrostch. Tändhatssmagasin. Hylshållare nr 2, 3 10. Verktyg: 5,6 x 52R, 222 Win., 308 Win. (2 st.), 30-06, 9,3 x 62mm. RCB. Hylssvarv med hylshållare nr. 1 & 2, styrtappar 22, 24, 30 och 36, Pacific. Krutmätar, Lydman. 2 transportlådor av trä.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "LADDUTRUSTNING",
+"correction": "radarutrustning"
+},
+{
+"word": "Chucke",
+"correction": "Chuck"
+},
+{
+"word": "Kruttratt",
+"correction": "Kuttrat"
+},
+{
+"word": "Krutrucklar",
+"correction": "Krutpartiklar"
+},
+{
+"word": "Win",
+"correction": "In"
+},
+{
+"word": "Win",
+"correction": "In"
+},
+{
+"word": "Pacific",
+"correction": "Pacificera"
+},
+{
+"word": "Krutmätar",
+"correction": "Krutar"
+},
+{
+"word": "Lydman",
+"correction": "Lidman"
+}
+]
+},
+{
+"id": 5495577,
+"artist": "STIG LINDBERG",
+"text": "Fat, \"Domino\" nr 14, stengods, Gustavsberg, 1950/60-tal.\nMått 20 x 20 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5496343,
+"artist": "",
+"text": "TAKLAMPA, glas, metall, 1940-tal.\nMed två ljuspunkter. Höjd 46, diameter 40 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5495688,
+"artist": "",
+"text": "BROSCH, tenntråd, läder, 1900-talets senare del.\nSamearbete. Mått 4 x 4,3 cm.\nBruksslitage.",
+"lt": [
+{
+"word": "Samearbete",
+"correction": "Samarbete"
+}
+]
+},
+{
+"id": 5495071,
+"artist": "LEV KARI",
+"text": "Korkskruv/kapsylöppnare, i form av fågel, teak, Danmark.\nHöjd ca 12,5 cm.\nBruksslitage, repor.",
+"lt": []
+},
+{
+"id": 5486392,
+"artist": "",
+"text": "MATSALSGRUPP, 5 delar, gustaviansk stil, 1900-tal.\nBestående av: 4 stolar, sitthöjd ca 44, rygghöjd 98 cm Bord, diameter ca 105, höjd 73 cm, 2 iläggsskivor á ca 30 cm.\nSlitage, repor, stötmärken/färgbortfall, fläckar.",
+"lt": [
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+}
+]
+},
+{
+"id": 5496637,
+"artist": "TORSTEN BERGMARK",
+"text": "\"Varm kväll\", olja på duk, monogramsignerad och daterad 59.\nMotivyta ca 33 x 42 cm, rammått ca 37 x 46 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5486058,
+"artist": "",
+"text": "SENIORFÅTÖLJ, med fotpall, \"Rune\", Mio möbler, 2000-tal.\nFåtöljens sitthöjd ca 48, rygghöjd 109 cm Sittpallens höjd ca 40 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5496524,
+"artist": "",
+"text": "MANSCHETTKNAPPAR, silver, \"knut\". 1900-tal.\nDiameter 13 mm, vikt 12 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5494902,
+"artist": "",
+"text": "BONAD, ull, 58 x 92 cm.\nStadsvy.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5484231,
+"artist": "",
+"text": "TAKLAMPA, aluminium och teak, Örsjö Industrier.\nDiameter ca 40 cm, höjd 32 cm.\nBruks- och åldersrelaterat slitage, glasinsats saknas.",
+"lt": []
+},
+{
+"id": 5463314,
+"artist": "SIGURD PERSSON",
+"text": "Ljusstake, \"Lekljusstaken\", ett par, mässing, märkt SIG.P.\n2 delar. Längd 28,5 cm vardera.\nBruks- och åldersrelaterat slitage. Ytsmuts.",
+"lt": [
+{
+"word": "Ytsmuts",
+"correction": "Smutsats"
+}
+]
+},
+{
+"id": 5495581,
+"artist": "",
+"text": "NINTENDO, Game & Watch samt 2 st nyckelringar i form av Game Boy.\nGame & Watch \"Spuish\" ca 11,5 x 7,5 cm Gameboynyckelringar ca 6,5 x 4,5 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Watch",
+"correction": "Match"
+},
+{
+"word": "Watch",
+"correction": "Match"
+}
+]
+},
+{
+"id": 5303619,
+"artist": "",
+"text": "DAMSKO, Bruno Magli, Bologna, Italien.\nDamsko, stl 38. Bruno Magli grundades 1936 i Bologna av syskonen Bruno, Marino och Maria Magli, som började tillverka damskor i en källarverkstad. Märket blev känt för eleganta, hantverksmässigt tillverkade läderskor och expanderade internationellt med egna butiker från 1980-talet.\nMycket fint skick.",
+"lt": [
+{
+"word": "Magli",
+"correction": "Mali"
+},
+{
+"word": "Magli",
+"correction": "Mali"
+},
+{
+"word": "Magli",
+"correction": "Mali"
+}
+]
+},
+{
+"id": 5486440,
+"artist": "",
+"text": "LJUSKRONA, behängd med prismor, 1900-talets slut.\nDiameter ca 47 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5495237,
+"artist": "",
+"text": "ARMBANDSUR, Tissot Automatic 1853, 2021.\nMed romersk urtavla. Boett diameter ca 3 cm. Originallåda med kataloger medföljer längd 17 cm.\nBruksslitage. Fungerade vid katalogiseringstillfället. Ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "Automatic",
+"correction": "Automatik"
+}
+]
+},
+{
+"id": 5494403,
+"artist": "",
+"text": "PUNCHMUGGAR 8 st, silver, bl.a. GAB, 1970-tal. Vikt 254 gram.\nHöjd 5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "GAB",
+"correction": "BAG"
+}
+]
+},
+{
+"id": 5495768,
+"artist": "MARGIT LJUNG",
+"text": "Karusellhästar, träsnitt, signerad och numrerad 11/150.\nBildmått 40 x 45 cm. Ram 56 x 62 cm.\nEj examinerad ur ram. Passpartout med fuktskada.",
+"lt": [
+{
+"word": "Passpartout",
+"correction": "Passepartout"
+}
+]
+},
+{
+"id": 5484470,
+"artist": "ARNE BARK",
+"text": "Blomsterplockerska, olja på duk, signerad.\nMotivyta ca 45 x 37 cm, rammått ca 56 x 48 cm\nRamskador.",
+"lt": []
+},
+{
+"id": 5458006,
+"artist": "",
+"text": "SOFFBORD med utdragsskiva, ek, 1950/60-tal.\nLängd 110, bredd 75, höjd 56 cm, utdragsskiva ca 37,5 x 48 cm.\nSlitage, repor, märken.",
+"lt": []
+},
+{
+"id": 5460029,
+"artist": "",
+"text": "VINSTÄLL, smide, 19/2000-tal.\nLängd 30, djup 21, höjd 95 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5458192,
+"artist": "STIG LINDBERG",
+"text": "Servisdelar, 14 delar, flintporslin, \"Spisa Ribb\", Gustavsberg.\n6 tallrikar diameter 24,5 cm. 5 djupa tallrikar diameter 19 cm. uppläggningsfat längd 41 cm. Tekoppa med fat höjd 6,5 cm.\nSlitage, märken repor, mestadels vid djupa tallrikar samt kopp.",
+"lt": [
+{
+"word": "Servisdelar",
+"correction": "Serverdelar"
+},
+{
+"word": "Tekoppa",
+"correction": "Tekopps"
+}
+]
+},
+{
+"id": 5464139,
+"artist": "",
+"text": "KANDELABER, ljusarmar i form av blommor, metall, 19/2000-tal.\n5 ljusarmar, längd 59, höjd 39 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5457834,
+"artist": "",
+"text": "MUSIKMÖBEL, teak, H Sundling AB, Tranås, 1950/60-tal.\nLängd 79, djup 40, höjd 63 cm.\nSlitage, repor, låda saknas Key/keys included.",
+"lt": [
+{
+"word": "keys",
+"correction": "Keys"
+}
+]
+},
+{
+"id": 5496118,
+"artist": "",
+"text": "PIEDESTALER, 2 st, bemålat trä, 1900-tal.\nHöjd 81, avlastningsyta 22,, 5 x 22, 5 cm.\nSlitage, en piedestal med skada och äldre lagning.",
+"lt": []
+},
+{
+"id": 5484567,
+"artist": "THAGE NORDHOLM",
+"text": "Höstlandskap, färglitografi, signerad och numrerad 25/460.\nMotivyta ca 50 x 64 cm, rammått ca 59 x 73,5 cm\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5493518,
+"artist": "",
+"text": "BOKHYLLA, teak, 1960-tal.\nTvå hyllplan samt två lådor, skåp med ett bakomliggande hyllplan, skrivskiva. Delbart. Längd 85, bredd 40, höjd 156 cm.\nBruks- och åldersrelaterat slitage. Repor, märken samt något solblekt.",
+"lt": []
+},
+{
+"id": 5496123,
+"artist": "",
+"text": "TAKLAMPA, metall, prismor, 1900-talets andra hälft.\nMed sex ljuspunkter. Höjd inkl upphängning 47, Diameter 40. cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "inkl",
+"correction": "inkl."
+}
+]
+},
+{
+"id": 5487568,
+"artist": "POUL CADOVIUS",
+"text": "Stolar, 4 st, \"Pia Chair/DK3\", teak med snörad sits, Danmark.\nSitthöjd ca 46, rygghöjd 74 cm vardera.\nBruksslitage, sitsar med fläckar, ett stolsben med torrspricka.",
+"lt": [
+{
+"word": "Chair",
+"correction": "Chai"
+}
+]
+},
+{
+"id": 5480823,
+"artist": "CARL-GUSTAF NORDIN",
+"text": "Örnsköldsviks hamn, olja på pannå, signerad och daterad -43.\nMotivyta ca 24,5 x 30 cm, rammått ca 37 x 42,5 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5457114,
+"artist": "",
+"text": "(2510-227) ARMBAND, Sterling silver, med bärnsten. 1900-tal.\nLängd 17, bruttovikt 20,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5464220,
+"artist": "LOUISE ADELBORG",
+"text": "Kaffeservis delar porslin, \"Klöver & Timotej\", Rörstrand, Swedish grace.\nKanna höjd 22 cm. 12 koppar höjd 5,5 cm. 9 fat diameter 11 cm. Sockerskål och gräddkanna höjd 5 - 7 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5484447,
+"artist": "EJNAR KOHLMANN",
+"text": "Fasan i landskap, olja på duk, signerad.\nMotivyta ca 58 x 79 cm, rammått ca 80 x 101 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5461259,
+"artist": "",
+"text": "(2510-231) ARMRING, satinerat Sterling silver, Guldfynd , Stockholm. 2000-tal.\nOval form, 50 x 60 mm, vikt 16,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480418,
+"artist": "HUGO LINDMARK",
+"text": "Tallskog, pastell, signerad och daterad -50.\nMotivyta ca 64 x v50 cm, rammått ca 73,5 x 60 cm\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5457960,
+"artist": "JOE COLOMBO",
+"text": "Bordslampa, plast, Kartell, Husqvarna, 1960/70-tal.\nHöjd 24, diameter ca 25 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5457353,
+"artist": "INGEGERD SILOW",
+"text": "Matta, rölakan \"Yngern\", monogramsignerad, 203 x 138 cm.\nGeometeriskt dekor.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Yngern",
+"correction": "Ångern"
+},
+{
+"word": "Geometeriskt",
+"correction": "Geometriskt"
+}
+]
+},
+{
+"id": 5496148,
+"artist": "NILS ÖBERG",
+"text": "Motiv från Montmartre, olja på duk, signerad.\nMotivyta ca 45 x 37 cm, ram-mått ca 47 x 49 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5480243,
+"artist": "BENGT RUDA",
+"text": "Safaristolar, 2 st, modell ”Cikada”, stomme i bok, IKEA, 1960/70-tal.\nBok med armstöd av läder. Sits och rygg av canvas. Rygghöjd 73, Sitthöjd ca 39 cm.\nSlitage, repor, märken, omklädda, torrsprickor.",
+"lt": []
+},
+{
+"id": 5478876,
+"artist": "",
+"text": "FÅTÖLJ, på hultrissor, \"Kimo\", Ulferts 1970-tal.\nSitthöjd ca 38, rygghöjd ca 88 cm.\nBruks- och åldersrelaterat slitage, hjultrissor lösa i fästen.",
+"lt": [
+{
+"word": "Kimo",
+"correction": "Kimi"
+},
+{
+"word": "Ulferts",
+"correction": "Ullfetts"
+}
+]
+},
+{
+"id": 5457910,
+"artist": "",
+"text": "GOLVLAMPA ek, 1960-tal.\nTriangulär stomme. Höjd 146 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5457115,
+"artist": "",
+"text": "(2510-228) COLLIER, silver, med vita stenar, Italien. 1900.tal.\nLängd 40 cm. Bruttovikt 14,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5460082,
+"artist": "",
+"text": "ARKVISKÅP, med hyllsektion, ek, 1900-tal.\nLängd 102, djup 39, höjd 112 cm.\nSlitage, fanerskador.",
+"lt": []
+},
+{
+"id": 5493167,
+"artist": "",
+"text": "GOLVLJUSSTAKAR, ett par, mässing, 1900-tal.\nDiameter 29, höjd 37 cm.\nBruks- och åldersrelaterat slitage. Repor.",
+"lt": []
+},
+{
+"id": 5484492,
+"artist": "PER-HILDING PERJONS",
+"text": "Tre generationer, olja på duk, signerad.\nMotivyta ca 53 x 64 cm, rammått ca 72 x 83 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5457470,
+"artist": "",
+"text": "SERVISDELAR, 35 delar porslin, Grön Anna, Rörstrand.\ntillbringare höjd 14 cm. 10 tallrikar diameter 24 cm. 12 djupa tallrikar diameter 20 cm. 11 assietter diameter 18 cm. Skål längd 24 cm. Gräddkanna längd 18 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "SERVISDELAR",
+"correction": "SERVERDELAR"
+}
+]
+},
+{
+"id": 5458363,
+"artist": "",
+"text": "MATTA, Persisk, 206 x 139 cm.\nRöd botten med stiliserad dekor.\nBruks- och åldersrelaterat slitage. Fransar saknas.",
+"lt": []
+},
+{
+"id": 5461382,
+"artist": "",
+"text": "MATSALSGRUPP, 6 delar, gustaviansk stil, 1900-tal.\nBestående av: 5 stolar, sitthöjd ca 44, rygghöjd 94 cm Bord längd 140, bredd 100, höjd 74 cm, 2 iläggsskivor á 50 cm.\nKraftigt slitage, färgbortfall, repor.",
+"lt": []
+},
+{
+"id": 5496192,
+"artist": "AXEL EINAR HJORTH",
+"text": "Stolar 2 st, \"Cecil\", Svenska möbelfabrikerna Bodafors.\nbjörk med genombruten rygg, delvis klädd i rotting, löstagbar sits i läder. Rygghöjd 83, sitthöjd 45 cm.\nSlitage, repor, märken. En stol med skada och lagning i ett ben.",
+"lt": [
+{
+"word": "Cecil",
+"correction": "Cecilia"
+}
+]
+},
+{
+"id": 5424279,
+"artist": "",
+"text": "SPEGEL, 1900-talets mitt.\nCa 118 x 42 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5459578,
+"artist": "",
+"text": "BILBANOR, 2 st, plast, Rocky Mountain samt Hippodrome, Technofix, 1960-tal.\n3 bussar i plåt längd ca 8 cm Bilbanor ca 55 x 38 cm vardera.\nSlitage, skador, delar saknas, ej funktionstestade.",
+"lt": [
+{
+"word": "Hippodrome",
+"correction": "Hippodrom"
+}
+]
+},
+{
+"id": 5463326,
+"artist": "SIGURD PERSSON",
+"text": "Ljusstake, \"Lekljusstaken\", ett par, mässing, märkt SIG.P.\n2 delar. Längd 28,5 cm vardera.\nBruks- och åldersrelaterat slitage. Ytsmuts.",
+"lt": [
+{
+"word": "Ytsmuts",
+"correction": "Smutsats"
+}
+]
+},
+{
+"id": 5493517,
+"artist": "",
+"text": "ADVENTSLJUSSTAKE, \"Hjärtat\", LampGustaf, 19/2000-tal.\nModell 5510. Höjd 35, bredd 31.5 cm, djup 7.5 cm.\nBruks- och åldersrelaterat slitage. Fungerade vid katalogiseringstillfället. Ingen funktionsgaranti lämnas. Smärre skador på transformatorn.",
+"lt": []
+},
+{
+"id": 5461661,
+"artist": "",
+"text": "HYLLSYSTEM med skåphurtsar, teak, 1950/60-tal.\nLängd 171, djup 53, höjd 160 cm.\nSlitage, repor, fläckar.",
+"lt": []
+},
+{
+"id": 5458255,
+"artist": "",
+"text": "RYAMATTA, \"Sienna\", Birgitta Salenius för NIAB 1960-tal. 133 x 80 cm.\nOrange-bruna färger med svarta inslag.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Salenius",
+"correction": "Wallenius"
+},
+{
+"word": "NIAB",
+"correction": "NIAN"
+}
+]
+},
+{
+"id": 5484575,
+"artist": "JÖRAN NYBERG",
+"text": "Skidåkare, litografi, signerad och numrerad 26/150.\nBildmått 58 x 41 cm. Ram 74 x 56 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5480240,
+"artist": "ROLAND SVENSSON",
+"text": "\"Jamestown St. Helena\", färglitografi, signerad och numrerad 205/350.\nMotivyta ca 30 x 44 cm, rammått ca 51 x 63,5 cm\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5458232,
+"artist": "",
+"text": "FÅTÖLJER, 1 par, valnöt, \"Lord\", Bröderna Andersson, 1900-talets andra hälft.\nLösa dynor, sitthöjd ca 36, rygghöjd 70 cm.\nBruks- och åldersrelaterat slitage, stötmärken, repor, stödband under sits med skador.",
+"lt": [
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+}
+]
+},
+{
+"id": 5461263,
+"artist": "",
+"text": "(2510-235) BROSCH, silver, blomdekor med markasiter. 1900-tal.\nLängd 43 mm. Bruttovikt 7,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5477912,
+"artist": "",
+"text": "HÖGTALARE på STATIV, Mission 7621. England. 1990-tal.\nTotal höjd 108, djup 28, bredd 25 cm.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": []
+},
+{
+"id": 5484543,
+"artist": "OTTO LINDBERG",
+"text": "Månsken över landskap, olja på duk, signerad.\nMått 45 x 65 cm. Ram 56 x 77 cm.\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5464195,
+"artist": "",
+"text": "ÖVERROCK, Cashmere/ull, Van Gils, 1980-tal.\nStorlek 52.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Gils",
+"correction": "Ils"
+}
+]
+},
+{
+"id": 5484483,
+"artist": "ERIC LUNDGREN",
+"text": "Vid hamnen, olja på duk, signerad.\nMått 48 x 59 cm. Ram 64 x 76 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5458169,
+"artist": "",
+"text": "TAKLAMPA, tyg och teak, 1950/60-tal.\nDiameter ca 35 cm, höjd ca 31 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5464960,
+"artist": "",
+"text": "PISTOL, troligen replika, flintlås, Osmanska riktet. 1800-tal.\nDekor av silver och mässing. Längd 44 cm.\nSlitage. Anlupet/rost. Spänner upp och går att fyra trycka av men hanen går trögt.",
+"lt": [
+{
+"word": "replika",
+"correction": "repliks"
+},
+{
+"word": "riktet",
+"correction": "riket"
+}
+]
+},
+{
+"id": 5484336,
+"artist": "LASSE SÖDERBERG",
+"text": "Självporträtt, torrnålsgravyr, signerad och numrerad, 93/320, daterad Paris 77.\nMått 32 x 25,5 cm. Ram 37 x 28 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5458052,
+"artist": "GERTRUD LÖNEGREN",
+"text": "Teservis, 37 delar porslin \"Blå Blanche\", Rörstrand.\nTekanna höjd 11 tekoppar höjd 4,5 cm. 11 fat diameter 15 cm. 11 assietter diameter 17,5 cm. Sockerskål och gräddkanna höjd 4 - 6 cm. Tillbringare höjd 13 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5484296,
+"artist": "EINAR WENNBERG",
+"text": "\"siesta\", olja på duk, signerad.\nMått 47 x 37 cm. Ram 48 x 31 cm.\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5464663,
+"artist": "MARI SIMMULSON",
+"text": "Figurin, \"ina\", stengods, Upsala Ekeby.\nHöjd 17 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "ina",
+"correction": "nia"
+},
+{
+"word": "Upsala",
+"correction": "Uppsala"
+}
+]
+},
+{
+"id": 5484270,
+"artist": "EINAR WENNBERG",
+"text": "\"Fjällvandrare\", litografi, signerad HC upplaga, daterad 2000.\nBladmått 29 x 42 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5457784,
+"artist": "ANNA-LISA BJÖRK",
+"text": "Båthamn, olja på pannå, monogramsignerad och daterad -80.\nMotivyta ca 49,5 x 69 cm, rammått ca 53 x 73 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5471692,
+"artist": "ERIK WÖRTZ",
+"text": "Sideboard och bokhylla, Tvådelat, \"Korsör\", IKEA, 1960-tal.\nUnderdel 4 lådor samt två skjutdörrar med bakomliggande hyllplan. Överdel med skjutdörrar i glas, med hyllplan varav ett i glas. Längd 183, bredd 42, höjd 148 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Korsör",
+"correction": "Korsört"
+}
+]
+},
+{
+"id": 5473183,
+"artist": "",
+"text": "(2510-259) HÄNGE med KEDJA, Sterling silver, emaljblomma, Norge. 1900-tal.\nHänge, emaljblomma, höjd 27 mm, kedja, längd 42 cm. Bruttovikt 3,6 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5454799,
+"artist": "BENGT LANDIN",
+"text": "Komposition med tupp, färglitografi, signerad och numrerad 241/250.\nMotivyta ca 70 x 53 cm, rammått ca 90 x 71 cm\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5464769,
+"artist": "LENNART ROSÉN",
+"text": "Vinglas, 13 st, \"Lorry\", glas, Reijmyre.\nHöjd ca 15,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Lorry",
+"correction": "Larry"
+},
+{
+"word": "Reijmyre",
+"correction": "Rejmyre"
+}
+]
+},
+{
+"id": 5473192,
+"artist": "",
+"text": "(2410-268) BROSCH, silver, \"folkdräktsbrosch\". 1900-tal.\nDiameter 26 mm. Vikt 3,1 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5453229,
+"artist": "",
+"text": "MATTA, orientalisk, 165 x 100 cm.\nPolykrom med stiliserad dekor.\nSlitage, kanter med skador.",
+"lt": []
+},
+{
+"id": 5488425,
+"artist": "GUNNAR CYRÉN",
+"text": "Skål, glas, \"Sofiero\", Orrefors, i schatull.\nFör nit och redigehet i rikets tjänst, skålens diameter ca 23,5 cm, Schatull ca 31 x 31 cm, höjd ca 21 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "redigehet",
+"correction": "redighet"
+}
+]
+},
+{
+"id": 5473179,
+"artist": "",
+"text": "(2510-255) HÄNGE med KEDJA, silver, med gul och vita stenar, Ti Sento Italien. 19/2000-tal.\nHänge, 13,5 x 7,5 mm, kedja \"pansarlänk\", längd 39 cm. Bruttovikt 4 gram.\nInga anmärkningar.",
+"lt": [
+{
+"word": "Sento",
+"correction": "Santo"
+}
+]
+},
+{
+"id": 5473173,
+"artist": "",
+"text": "(2510-250) ARMBAND, silver, U P A Pinco Förening, Stockholm. 1956.\nArmband med blad dekor, längd 18 cm. Vikt 12,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5455120,
+"artist": "",
+"text": "SERVISDELAR 53 delar porslin, Rosenthal, Tyskland.\n12 tallrikar diameter 24 cm. 11 djupa diameter 24 cm. 12 tallrikar diameter 21 cm. 11 assietter diameter 17 cm. 5 uppläggningsfat längd 23 - 38 cm. 2 skålar höjd 5, 20 x 20 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "SERVISDELAR",
+"correction": "SERVERDELAR"
+},
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+}
+]
+},
+{
+"id": 5453026,
+"artist": "",
+"text": "VAS och LOCKSKÅL, 2 delar, porslin, Bing & Grøndahl. Royal Copenhagen.\n1 vas, höjd 17,5 cm. 1 lockskål, diameter 12 cm.\nBruks- och åldersrelaterat slitage. Två små nagg på insida lock.",
+"lt": [
+{
+"word": "Royal",
+"correction": "Royalty"
+},
+{
+"word": "nagg",
+"correction": "gagn"
+}
+]
+},
+{
+"id": 5455118,
+"artist": "ULRIKA WALLIN-GYLLENHAMMAR",
+"text": "Gårdsmotiv, olja på duk, signerad.\nMotivyta ca 30,5 x 46,5 cm, rammått ca 42 x 57,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5487867,
+"artist": "",
+"text": "FIGURINER, 5 st, porslin, Lladro & Nao, Spanien, 1900-talets andra hälft.\nHöjd ca 19,5 - 29 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Lladro",
+"correction": "Rolla"
+},
+{
+"word": "Nao",
+"correction": "Noa"
+}
+]
+},
+{
+"id": 5487674,
+"artist": "",
+"text": "SKÅL på FOT, Satsuma, Japan, 1800-talets senare del.\nBronserad metall med trefot. Målad dekor i form av fågel på blommande kvist mot röd botten. Höjd 13,5 diameter ca 31 cm.\nBruksslitage krackeleringar trefoten lös från skål.",
+"lt": []
+},
+{
+"id": 5473182,
+"artist": "",
+"text": "(2510-258) HÄNGE med KEDJA, förgyllt Sterling silver, med granat, Balestra. Italien.\nHängd med granat, höjd 16,5 mm, kedja, längd 36 cm. Bruttovikt 2,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5488157,
+"artist": "",
+"text": "SOPPSLEV, silver, A. Halberstadt eft., Köpenhamn, 1917.\nLängd ca 35 cm, vikt ca 195g Gravyr med Bildts vapensköld.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "eft",
+"correction": "fet"
+}
+]
+},
+{
+"id": 5489991,
+"artist": "KARIN ANDERSSON",
+"text": "Blommande träd, olja på pannå, signerad och daterad -87.\nRammått ca 19 x 19 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5464636,
+"artist": "MARI SIMMULSON",
+"text": "\"Gina\", stengods, Upsala Ekeby.\nmodell 43145/748. Höjd 17,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Upsala",
+"correction": "Uppsala"
+}
+]
+},
+{
+"id": 5473191,
+"artist": "",
+"text": "(2410-267) ÖRHÄNGEN, ett par, silver, med markasiter, 1900-tal.\nSkruvmekanism. Höjd 39,5 mm. Bruttovikt 4,8 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5473181,
+"artist": "",
+"text": "(2510-257) RING, silver, med granater, Lagonda Ab, Uppsala. 1900-tal.\nStorlek/innerdiameter 19 mm, bruttovikt 2,2 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Lagonda",
+"correction": "Laganda"
+}
+]
+},
+{
+"id": 5488134,
+"artist": "",
+"text": "TRÄDGÅRDSTOMTE, med lykta, keramik, Hessner, Tyskland.\nHöjd ca 42 cm Etikettmärkt.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Hessner",
+"correction": "Nesser"
+},
+{
+"word": "Etikettmärkt",
+"correction": "Riktmärket"
+}
+]
+},
+{
+"id": 5393379,
+"artist": "",
+"text": "LJUSSTAKAR, 1 par, SKÅLAR, 2 st, porslin, Meissen, Tyskland, 1900-tal.\nLjusstakar, höjd ca 14,5 cm Skålar, längd ca 12,5 resp. 22,5 cm.\nBruks- och åldersrelaterat slitage, större skål 2:a sortering.",
+"lt": [
+{
+"word": "Meissen",
+"correction": "Messen"
+}
+]
+},
+{
+"id": 5453065,
+"artist": "",
+"text": "TALLRIKAR, 5 st, porslin, \"Julrosen\", Bing & Grøndahl.\nDiameter 24 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5473190,
+"artist": "",
+"text": "(2410-266) ARMRING, silver, Andersson & Davidsson, Kristianstad. 1900-tal.\nDiameter 65 mm. Vikt 9,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5473180,
+"artist": "",
+"text": "(2510-256) SLIPSHÅLLARE, silver, 1900-tal.\nLängd 50,5 mm. Vikt 4,6 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5452994,
+"artist": "",
+"text": "ASSIETTER, 6 st, porslin, blå blommor, Meissen. Tyskland.\nAlla fat med unika handmålade blommor. genombruten kant. Diameter 20,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Meissen",
+"correction": "Messen"
+}
+]
+},
+{
+"id": 5488012,
+"artist": "ERIKA LAGERBIELKE",
+"text": "Vas, glas, Orrefors.\nHöjd ca 32,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5487617,
+"artist": "",
+"text": "SVÄRD, Katana, Japan 1900-tal.\nMed härdat blad. Längd med balja 99 cm. Bladlängd 70 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Katana",
+"correction": "Katatona"
+}
+]
+},
+{
+"id": 5461782,
+"artist": "NIELS EILERSEN",
+"text": "Vilstolar, ett par, stålrör, textil plymåer, Danmark. 1980-tal.\nStällbara i tre lägen. Längd 55, bredd 82, höjd 102 cm.\nBruks- och åldersrelaterat slitage. Fläck. En plymåer med skada.",
+"lt": []
+},
+{
+"id": 5457437,
+"artist": "",
+"text": "UPPLÄGGNINGSFAT, porslin, \"Musselmalet\", Royal Copenhagen.\nModellnummer 1/337. Stämplad. Längd ca 48,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Musselmalet",
+"correction": "Musselskalet"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+}
+]
+},
+{
+"id": 5473188,
+"artist": "",
+"text": "(2510-264) LUFTSTRIDSMÄRKE, silver, m/43, Sverige, C C Sporrong & Metallfabriks A/B, Stockholm. 1943.\nHöjd 38,5 mm, vikt 16,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "C C",
+"correction": "C"
+}
+]
+},
+{
+"id": 5488401,
+"artist": "",
+"text": "MATTEL INC, Midge/Barbie, Skipper & Ken samt kläder.\nHöjd ca 22,5 - 30 cm.\nSlitage, skador.",
+"lt": [
+{
+"word": "MATTEL",
+"correction": "MATDEL"
+},
+{
+"word": "INC",
+"correction": "IN"
+},
+{
+"word": "Midge",
+"correction": "Medge"
+}
+]
+},
+{
+"id": 5464543,
+"artist": "LISA BAUER",
+"text": "Skål, glas, \"Linnea\", Kosta.\nHöjd 18 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5473178,
+"artist": "",
+"text": "(2510-254) RING, silver, Guld Carlsén. 1900-tal.\nStorlek 17 mm (variabel storlek), vikt 3,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Carlsén",
+"correction": "Carlén"
+}
+]
+},
+{
+"id": 5457110,
+"artist": "",
+"text": "(22510-223) RING, Sterling silver, med gul sten, Guldhörnan i Jönköping. 19/2000-tal.\nStorlek/innerdiameter 17,5 mm, variabel storlek. Bruttovikt 11 gram.\nBruks- och åldersrelaterat slitage. Repor.",
+"lt": []
+},
+{
+"id": 5451310,
+"artist": "",
+"text": "VAS, porslin, Meissen, 1900-tal.\nHöjd 16 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Meissen",
+"correction": "Messen"
+}
+]
+},
+{
+"id": 5473177,
+"artist": "",
+"text": "(2510-253) RING, silver, Lagerströms Fabriks Aktiebolag, Stockholm. 1950.\nStorlek/innerdiameter 16,5 mm, vikt 4,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5487730,
+"artist": "ULRICA HYDMAN-VALLIEN",
+"text": "Taklampa, \"Caramba\", glas, Kosta Boda.\nHöjd ca 27 cm.\nBruks- och åldersrelaterat slitage, saknar stickkontakt.",
+"lt": [
+{
+"word": "Caramba",
+"correction": "Frambar"
+}
+]
+},
+{
+"id": 5487946,
+"artist": "",
+"text": "SKÅLFAT, glas, Orrefors, 1900-talets andra hälft.\nDiameter ca 33,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "SKÅLFAT",
+"correction": "SKÅLAT"
+}
+]
+},
+{
+"id": 5473186,
+"artist": "",
+"text": "(2510-262) ARMBAND, silver, 1900-tal.\nLängd 19 cm. Vikt 8,7 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5459156,
+"artist": "BENGT ORUP",
+"text": "Skål, \"Stromboli\", glas, Hyllinge Glasbruk.\nLängd 30 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Stromboli",
+"correction": "Trombolys"
+}
+]
+},
+{
+"id": 5455812,
+"artist": "TORD BJÖRKLUND",
+"text": "Vilstol, \"Skye\", IKEA, 1980-tal.\nStomme av svartlackerad metall, klädsel av skinn. Längd ca 160 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Skye",
+"correction": "Skype"
+}
+]
+},
+{
+"id": 5455749,
+"artist": "",
+"text": "TAKLAMPA, glas och metall, 1900-talets andra hälft.\nDiameter ca 24 cm.\nSaknar elarmatur.",
+"lt": [
+{
+"word": "elarmatur",
+"correction": "gatuarmatur"
+}
+]
+},
+{
+"id": 5456046,
+"artist": "EVERT WERNBERG",
+"text": "Vy mot Widesbron och Norra Berget, olja på pannå, signerad och daterad -42.\nMotivyta ca 47 x c64,5 cm, rammåt4t ca 57 x 74 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5450716,
+"artist": "",
+"text": "JARDINÄR, porslin, rokokostil. Schierholz & Sohn, Tyskland. 18/1900-tal.\nI form och dekor av keruber och blommor. Längd 39, höjd 17 cm.\nBruks- och åldersrelaterat slitage. Lagning, tidigare avslagen på en sida.",
+"lt": [
+{
+"word": "JARDINÄR",
+"correction": "JARDINJÄR"
+},
+{
+"word": "Sohn",
+"correction": "Son"
+}
+]
+},
+{
+"id": 5449886,
+"artist": "STAFFAN GELLERSTED",
+"text": "Skålfat, på fot, glas, Pukeberg.\nDiameter ca 31 cm, höjd 17 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Skålfat",
+"correction": "Skålat"
+}
+]
+},
+{
+"id": 5455011,
+"artist": "",
+"text": "PLÅTBURK, Stockholms Bageri Aktiebolag.\nLängd 30, bredd 24, höjd 14 cm.\nBruks- och åldersrelaterat slitage. Repor, märken.",
+"lt": []
+},
+{
+"id": 5451669,
+"artist": "ERICH OEHME",
+"text": "Figurin, \"Hästhuvud\"; porslin, Meissen, 1949.\nHöjd inkl. träsockel ca 22 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Meissen",
+"correction": "Messen"
+}
+]
+},
+{
+"id": 5455681,
+"artist": "",
+"text": "DRAGSPEL, Bengts Dragspelstjänst, Stockholm, 1900-talets senare del.\nBredd 37, Höjd 47 cm.\nBruks- och åldersrelaterat slitage. Dekorationslistdelar saknas.",
+"lt": [
+{
+"word": "Dekorationslistdelar",
+"correction": "Dekorationsmålare"
+}
+]
+},
+{
+"id": 5418657,
+"artist": "OIDENTIFIERAD KONSTNÄR",
+"text": "Blomsterstilleben, akvarell på papper, signerad B Candelin.\nMått 44 x 36 cm. Ram 60 x 52 cm.\nEj examinerad ur ram.",
+"lt": [
+{
+"word": "Candelin",
+"correction": "Candela"
+}
+]
+},
+{
+"id": 5449663,
+"artist": "MARIO BERRINO",
+"text": "Vandrande par, olja på duk, signerad.\nMotivyta ca 29 x 39 cm, rammått 39 x 49 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5451802,
+"artist": "",
+"text": "KAFFESERVIS 30 delar porslin, \"Weinlaub\", Meissen, 1900-tal.\nKanna höjd 29 cm. 10 koppar höjd med handtag ca 7,5 cm. 6 fat diameter 14,5 cm. 10 assietter diameter 17 cm. Sockerkanna och gräddskål höjd 12 - 17 cm. Vas höjd 14 cm.\nBruks- och åldersrelaterat slitage. Nagg vid fot av vas.",
+"lt": [
+{
+"word": "Meissen",
+"correction": "Messen"
+},
+{
+"word": "Nagg",
+"correction": "Agg"
+}
+]
+},
+{
+"id": 5456591,
+"artist": "LEIF UELAND",
+"text": "Fat, keramik, \"The Day After\", Tilgmans. 1952.\nDiameter 30 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Tilgmans",
+"correction": "Tillmans"
+}
+]
+},
+{
+"id": 5482324,
+"artist": "",
+"text": "VAS, metall, orientalisk, 1900-tal.\nHöjd ca 23 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480364,
+"artist": "",
+"text": "SLAGLÅSGEVÄR helstock, 1800-talets mitt.\nOmbyggd från flintlås. Piplängd 82 cm, oktagonalt kammarstycke, träkolv. total längd 118 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "oktagonalt",
+"correction": "oktagon"
+}
+]
+},
+{
+"id": 5479856,
+"artist": "STIG LINDBERG",
+"text": "Fiskfat, 2 st, \"Fladen\", Gustavsberg.\nPorslin Längd ca 30 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Fladen",
+"correction": "Bladen"
+}
+]
+},
+{
+"id": 5478870,
+"artist": "PEDER MATHISEN",
+"text": "Lockask, horn, monogramsignerad.\nGraverat horn med stiliserad dekor. Längd 9,5 höjd 4 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Lockask",
+"correction": "Lockas"
+}
+]
+},
+{
+"id": 5480081,
+"artist": "",
+"text": "TOMTE/YTTERFODER, keramik, 1900-tal.\nHöjd ca 36 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5479694,
+"artist": "UNO & ÖSTEN KRISTIANSSON",
+"text": "Vägglampa, nr. 4081.19, grönbetsat trä, 1900-talets andra hälft.\nHöjd ca 42 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "grönbetsat",
+"correction": "grönbetet"
+}
+]
+},
+{
+"id": 5478468,
+"artist": "LARS LEVI SUNNA",
+"text": "Lockask, horn, björk, signerad.\nGraverat horn med stiliserad dekor. Längd 11,5, höjd ca 5,5 cm.\nBruksslitage.",
+"lt": [
+{
+"word": "Lockask",
+"correction": "Lockas"
+}
+]
+},
+{
+"id": 5478040,
+"artist": "LARS LEVI SUNNA",
+"text": "Kåsa, helhorn, signerad.\nHorn med graverad dekor. Längd 18 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5477743,
+"artist": "",
+"text": "KASSETTDÄCK, Onkyo TA 250. 1990-tal.\nBredd 45, djup 29 cm.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": []
+},
+{
+"id": 5480062,
+"artist": "",
+"text": "SKULPTUR, Tupp, keramik, Spanien.\nHöjd ca 40,5 cm.\nSlitage, glasyrbortfall.",
+"lt": []
+},
+{
+"id": 5478181,
+"artist": "",
+"text": "HÄNGSMYCKE, ceremonitrumma, signerad.\nGraverad björk och horn med stiliserad dekor Signerad i ände av band.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5479778,
+"artist": "",
+"text": "FISKERULLAR, 5 st, ABU, Svängsta, 1900-tal.\nAbumatic nr. 20, 12, 150, längd ca 9 -10,5 cm Flugrullar Delta 3 samt Standard, diameter/längd ca 11 resp. 9 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestade.",
+"lt": []
+},
+{
+"id": 5479677,
+"artist": "",
+"text": "KAFFESKEDAR, 6 st, silver, 813, Vikt 170 gram.\nLängd 13,3 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5478345,
+"artist": "LARS PIRAK",
+"text": "Saltripa med sked, horn, signerad.\nLängd 6, höjd 4 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Saltripa",
+"correction": "Stripa"
+}
+]
+},
+{
+"id": 5482340,
+"artist": "HUGO GEHLIN",
+"text": "Sigill, \"Serenad\", patinerad metall, Ystad Metall.\nHöjd ca 7 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480494,
+"artist": "",
+"text": "ARMBANDUR, 3 st, manuellt uppdrag, Walle, Svalan & Lanco.\nBoetternas diameter ca 30 - 35 mm.\nSlitage, repor, defekta urverk.",
+"lt": [
+{
+"word": "ARMBANDUR",
+"correction": "ARMBANDSUR"
+},
+{
+"word": "Walle",
+"correction": "Wall"
+},
+{
+"word": "Lanco",
+"correction": "Banco"
+}
+]
+},
+{
+"id": 5480316,
+"artist": "",
+"text": "BORDLSAMPA, rödlackad metall, 2000-tal.\nLedad, höjd ca 45 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "BORDLSAMPA",
+"correction": "BORDSLAMPA"
+}
+]
+},
+{
+"id": 5447719,
+"artist": "",
+"text": "SILLKRUS, 3 delar, keramik, Sagaform, Åsa Lindberg, 2000-tal.\n2 krus på fat. 2 krus höjd 12,5 cm. Fat längd 27 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "SILLKRUS",
+"correction": "KRUSIDULLS"
+},
+{
+"word": "Sagaform",
+"correction": "Gasform"
+}
+]
+},
+{
+"id": 5447915,
+"artist": "",
+"text": "GOLVLAMPA, trearmad, modell 156, Elektrofabriks Aktiebolaget Eskilstuna, 1900-talets mitt.\n3 armar/ljuspunkter, höjd ca 165 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestad, fot med mindre bucklor.",
+"lt": [
+{
+"word": "Elektrofabriks",
+"correction": "Elektrostatiks"
+}
+]
+},
+{
+"id": 5449290,
+"artist": "",
+"text": "KAMFERKISTA, skuret trä, Kina, 1900-talets mitt.\nLängd 104, bredd 52, höjd 59 cm.\nSlitage, sprickor.",
+"lt": []
+},
+{
+"id": 5477956,
+"artist": "LARS LEVI SUNNA",
+"text": "Saltripa, helhorn, signerad.\nHorn med graverad dekor. Längd 14, höjd 8 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Saltripa",
+"correction": "Stripa"
+}
+]
+},
+{
+"id": 5479788,
+"artist": "SIGVARD BERNADOTTE",
+"text": "Bägare och muggar, 10 delar silverpläterad metall, Gense, 1900-talets senare del.\n6 bägare höjd 6 cm. 4 muggar höjd 3,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Gense",
+"correction": "Ense"
+}
+]
+},
+{
+"id": 5419026,
+"artist": "",
+"text": "TELESKOP, Merz München, 1800-talets mitt.\nStomme av metall, glas. Med stativ av trä. Längd av teleskop ca 132 cm. Stativ höjd ca 180 cm.\nBruks- och åldersrelaterat slitage. Smärre bucklor förekommer på linsskydd, Justeringsvev utbytt. Ej funktionstestad.",
+"lt": [
+{
+"word": "Justeringsvev",
+"correction": "Justeringsman"
+}
+]
+},
+{
+"id": 5477816,
+"artist": "",
+"text": "HÖGTALARE, ett par, Bowers & Wilkins (B&W) DM 302. 1990-tal.\nBredd ca 19, djup 22, höjd 32 cm. I originalkartong.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "Bowers",
+"correction": "Boers"
+},
+{
+"word": "Wilkins",
+"correction": "Wikins"
+}
+]
+},
+{
+"id": 5479718,
+"artist": "ÅSA JUNGNELIUS",
+"text": "Skulptur, \"Make Up\", glas, Kosta Boda.\nLängd ca 10 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5478662,
+"artist": "ANDERS SUNNA",
+"text": "Nålhus, helhorn, signerad.\nGraverat horn med stiliserad dekor. Höjd 7,8 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5477806,
+"artist": "",
+"text": "HÖGTALARE, ett par, Bowers & Wilkins (B&W) DM 601.\nBredd ca 20, djup 24, höjd 36 cm.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "Bowers",
+"correction": "Boers"
+},
+{
+"word": "Wilkins",
+"correction": "Wikins"
+}
+]
+},
+{
+"id": 5453662,
+"artist": "BENGT LINDSTRÖM",
+"text": "Figurkomposition, färglitografi, signerad och numrerad 31/250.\nBladstorlek ca 35 x 49,5 cm\nOramad.",
+"lt": [
+{
+"word": "Oramad",
+"correction": "Ramad"
+}
+]
+},
+{
+"id": 5480159,
+"artist": "KERSTIN HÖRLIN-HOLMQUIST",
+"text": "Sminkbord, teak, ur Triva -serien, NK's verkstäder, Nyköping, 1963.\nLängd, 75, bredd, 50, höjd, 64, höjd med spegel 109 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Triva",
+"correction": "Riva"
+}
+]
+},
+{
+"id": 5477781,
+"artist": "",
+"text": "FÖRSTÄRKARE med RCA-KABLAR, NAD 312. Tara labs. 1990-tal.\nBredd 43, djup 30 cm. 6 st RCA kablar från Tara labs medföljer. Längd 66 cm.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "RCA-KABLAR",
+"correction": "CA-KABLAR"
+},
+{
+"word": "NAD",
+"correction": "AND"
+},
+{
+"word": "labs",
+"correction": "bals"
+},
+{
+"word": "RCA",
+"correction": "CA"
+},
+{
+"word": "labs",
+"correction": "bals"
+}
+]
+},
+{
+"id": 5480779,
+"artist": "BERTIL VALLIEN",
+"text": "Vas, \"Beans\", glas, Artist Collection, Kosta Boda.\nMärkt Kost Boda, Artist Coll B. Vallien 89607, höjd ca 19 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Beans",
+"correction": "Beas"
+},
+{
+"word": "Coll",
+"correction": "Cola"
+},
+{
+"word": "Vallien",
+"correction": "Vallin"
+}
+]
+},
+{
+"id": 5480048,
+"artist": "",
+"text": "BESTICKSERVISDELAR, 24 st, rostfritt stål, 1900-talets andra hälft.\nBestående av: 8 gafflar, längd 19 cm 8 skedar, längd 19 cm 8 knivar, längd 21,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5479662,
+"artist": "",
+"text": "BORDSLAMPA, modell 7203, Fåglavik, 1960/70-tal.\nMetall med glaskupa, höjd ca 38 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480113,
+"artist": "ERIK BUCH",
+"text": "Stolar, 4 st, teak, modell 89, Anderstrup Møbelfabrik, Danmark, 1950/60-tal, teak.\nGalonklädsel, sitthöjd ca 46, rygghöjd 77 cm.\nBruks- och åldersrelaterat slitage, galonklädsel med skador.",
+"lt": [
+{
+"word": "Anderstrup",
+"correction": "Anderstorp"
+},
+{
+"word": "Møbelfabrik",
+"correction": "Möbelfabrik"
+}
+]
+},
+{
+"id": 5480023,
+"artist": "",
+"text": "FIGURIN, kvinna med krus, parian.\nHöjd 35,5 cm.\nBruks- och åldersrelaterat slitage.Nagg vid fot.",
+"lt": [
+{
+"word": "Nagg",
+"correction": "Agg"
+}
+]
+},
+{
+"id": 5482706,
+"artist": "",
+"text": "HALSBAND 2 st, rotslöjd, osignerad.\nHöjd 7 - 11 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480463,
+"artist": "",
+"text": "ARMBANDSUR, 2 st, \"Världsmästarur\" & \"Speedway\", manuellt uppdrag, Atlantic.\nBoetternas diameter ca 38 resp. 35 mm.\nSlitage, repor, plexi med sprickor, Världsmästarur med defekt urverk.",
+"lt": [
+{
+"word": "Världsmästarur",
+"correction": "Världsmästare"
+},
+{
+"word": "Atlantic",
+"correction": "Atlantis"
+},
+{
+"word": "plexi",
+"correction": "alexi"
+},
+{
+"word": "Världsmästarur",
+"correction": "Världsmästare"
+}
+]
+},
+{
+"id": 5445508,
+"artist": "",
+"text": "BYRÅ, \"Alf\", furu, IKEA, 1970-tal.\nLängd 56,5, djup 41, höjd 142 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5480008,
+"artist": "FOLKE ARSTRÖM",
+"text": "Besticksservis, 49 delar, \"Thebe\", rostfritt stål, Gense.\nBestående av: 10 gafflar, längd 18,5 cm 4 knivar, längd 19,5 cm 18 skedar, längd 18,5 cm 6 cocktailskedsr, längd 19 cm 6 gafflar, längd 14,5 cm slev, längd 18,5 cm 2 skedar, längd 14,5 cm 2 knivar, längd 16 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Besticksservis",
+"correction": "Silverbesticks"
+},
+{
+"word": "Gense",
+"correction": "Ense"
+}
+]
+},
+{
+"id": 5478995,
+"artist": "LARS LEVI SUNNA",
+"text": "Saltripa med lock, horn, signerad.\nHorn med graverad dekor. Längd 12, höjd 7,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Saltripa",
+"correction": "Stripa"
+}
+]
+},
+{
+"id": 5482634,
+"artist": "",
+"text": "HÄNGSMYCKE, silver, ceremonitrumma, 1965.\nHöjd 5 cm. Vikt 10 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5477753,
+"artist": "",
+"text": "FÖRSTÄRKARE, Denon PMA-525R. 1990-tal.\nBredd 43, djup 26 cm.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas. Frigolit saknas i originalkartong.",
+"lt": [
+{
+"word": "Denon",
+"correction": "Xenon"
+}
+]
+},
+{
+"id": 5479937,
+"artist": "ALBIN HAMBERG",
+"text": "Ljusstakar, 2 st, stengods, Höganäs, 1900-talets början.\nGlaserat. Höjd 10 cm.\nÅldersrelaterat bruksslitage, Smärre nagg förekommer.",
+"lt": [
+{
+"word": "nagg",
+"correction": "gagn"
+}
+]
+},
+{
+"id": 5478929,
+"artist": "",
+"text": "ORDFÖRANDEKLUBBA, björk och horn, graverad dekor, 1900-talets senare del.\nHorn med graverad stiliserad dekor. Osignerad. Längd 24,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5482437,
+"artist": "ANDERS SUNNA",
+"text": "Kåsa, helhorn, signerad. 1900-talets senare del.\nGraverad och stiliserad dekor. Längd 15,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5478289,
+"artist": "",
+"text": "MATBORD, med perstorpsskiva, 1900-talets andra hälft.\nLängd 90, bredd 75, höjd 74 cm, 2 utdragsskivor á 28 cm.\nBruks- och åldersrelaterat slitage, repor, stötmärken.",
+"lt": [
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+}
+]
+},
+{
+"id": 5479910,
+"artist": "ULLA PROCOPÉ",
+"text": "Teservisdelar, , \"Anemone\", porslin, Finland.\n7 koppar, diameter ca 10 cm 11 tefat, diameter 16,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Teservisdelar",
+"correction": "Reservdelar"
+},
+{
+"word": "Anemone",
+"correction": "Anemon"
+}
+]
+},
+{
+"id": 5478242,
+"artist": "LARS LEVI SUNNA",
+"text": "Saltripa med lock, horn, signerad.\nHorn med graverad dekor. Längd 16, höjd 11 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Saltripa",
+"correction": "Stripa"
+}
+]
+},
+{
+"id": 5484398,
+"artist": "",
+"text": "ROTKORG, med lock, allmoge, 18/1900-tal.\nDiameter ca 29, höjd 20 cm.\nBruks- och åldersrelaterat slitage, saltrester.",
+"lt": []
+},
+{
+"id": 5409947,
+"artist": "",
+"text": "MJÖLBINGE, bemålat trä, allmoge, 18/1900-tal.\nLängd 53, bredd 26, höjd 34 cm.\nSlitage, skador.",
+"lt": []
+},
+{
+"id": 5445880,
+"artist": "",
+"text": "RÖKBORD, med intarsiadekor och glasskiva, art deco, 1930-tal.\nLängd 61,5, bredd 61,5, höjd 61 cm.\nBruks- och åldersrelaterat slitage, repor, mindre stötmärken Key/keys included.",
+"lt": [
+{
+"word": "deco",
+"correction": "demo"
+},
+{
+"word": "stötmärken",
+"correction": "kastmärken"
+},
+{
+"word": "keys",
+"correction": "Keys"
+}
+]
+},
+{
+"id": 5461531,
+"artist": "ARNE JACOBSEN",
+"text": "Stolar 8 st, \"Sjuan\" Fritz Hansen, Danmark, 1970-tal.\nSvartlackerade, klädd i röd textil. Rygghöjd 76, sitthöjd 45 cm.\nSlitage, märken, fanérskador, repor förekommer.",
+"lt": [
+{
+"word": "fanérskador",
+"correction": "fanerskador"
+}
+]
+},
+{
+"id": 5409921,
+"artist": "",
+"text": "MJÖLBINGE, furu, allmoge, 18/1900-tal.\nBomärkt undertill, längd 53, bredd 30, höjd 35 cm.\nSlitage, skador.",
+"lt": [
+{
+"word": "Bomärkt",
+"correction": "Omärkt"
+}
+]
+},
+{
+"id": 5484362,
+"artist": "KLAS ANDERSSON",
+"text": "Figurin, Läsande kvinna, skuret och bemålat trä, signerad och daterad 1937.\nHöjd ca 21 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5484075,
+"artist": "",
+"text": "ÖRHÄNGEN och HÄNGSMYCKEN, 4 delar, silver, sten, 1900-talets början.\nÖrhängen höjd ca 4, 2 hängen höjd 2,5 - 3,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5450891,
+"artist": "",
+"text": "MÅNBORD, 2 delar, furu, 18/1900-tal.\nLängd 117,5, djup 58, höjd 74 cm vardera.\nSlitage, skador, lösa bordsskivor.",
+"lt": []
+},
+{
+"id": 5464177,
+"artist": "MARGARETA ERIKSSON",
+"text": "Väggbonad, Sameviste, ull, monogramsignerad.\nCa 90 x 148 cm\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5447276,
+"artist": "",
+"text": "KANDELABRAR, mässing och svärtat trä, Torshammars bruk.\nRund fot på kulfötter, Stomme av mässing med skaft av svärtat trä. Med fyra ljushållare vardera. Höjd 49, diameter ca 28 cm.\nSlitage. Flisa avslag vid betsad trä.",
+"lt": [
+{
+"word": "Torshammars",
+"correction": "Torpshammars"
+}
+]
+},
+{
+"id": 5484317,
+"artist": "",
+"text": "PORTRÄTTBYST, efter antik förlaga, terrakotta, Lauritz Hjorth, Bornholm, Danmark, 1916.\nHöjd ca 38 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5483964,
+"artist": "GEORG GANMAR",
+"text": "Skulptur, ballerina, gips, signerad.\nHöjd 26 cm.\nMärken förekommer.",
+"lt": []
+},
+{
+"id": 5460369,
+"artist": "",
+"text": "GARDINER ett par, \"Golden Lily\", William Morris & Co.\nMått 242 x 142 cm vardera. 2 gardinomtag medföljer.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Golden",
+"correction": "Solden"
+}
+]
+},
+{
+"id": 5444117,
+"artist": "",
+"text": "LP-SKIVOR, ca 100 st, underhållning, jazz, mm. 1970-tal.\nBlandade årgångar och utgåvor. En bunt med 7-tums singlar medföljer.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5410268,
+"artist": "",
+"text": "KÖKSHANDDUKAR, 18 st, linne, 1900-tal.\nolika modeller.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5483910,
+"artist": "",
+"text": "VASER, 3 st, porslin, Kina, 1900-tal.\nHöjd 14 - 23,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5471564,
+"artist": "",
+"text": "SÄNGBORD ett par, \"Baron\", IKEA, 1900-talets andra hälft.\nVitlackerat med beslag i mässing. Längd 51, bredd 38, höjd 46 cm.\nBruks- och åldersrelaterat slitage. Repor, märken.",
+"lt": []
+},
+{
+"id": 5412834,
+"artist": "",
+"text": "HANDDUKSHÄNGARE med SPEGEL, nyrenässans. 1900-talets början.\nBredd 40 x 42 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5458428,
+"artist": "",
+"text": "PIEDESTAL, majolika, Rörstrand. 18/1900-tal.\nKolonnformad piedestal i tre delar. Total höjd ca 96 cm. (OBS Mellersta delan är senare kortad/kapad).\nBruks- och åldersrelaterat slitage, nagg. Mellersta delen är senare kortad/kapad).",
+"lt": [
+{
+"word": "delan",
+"correction": "ledan"
+},
+{
+"word": "nagg",
+"correction": "gagn"
+}
+]
+},
+{
+"id": 5484377,
+"artist": "",
+"text": "KARTUSCHLÅDA, mässing, Orientalisk.\nCa 12,5 x 10 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5412847,
+"artist": "",
+"text": "BARNVAGN, rotting, trä, smide. 18/1900-tal.\nSenare bemålad i vitt. Längd 110, höjd 93 cm.\nBruks- och åldersrelaterat slitage. Färgbortfall, rost. Smuts.",
+"lt": []
+},
+{
+"id": 5408509,
+"artist": "",
+"text": "BLÄCKSTÄLL, brons, jugend, tidigt 1900-tal.\nLängd 31, höjd 21 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5484340,
+"artist": "ELIN LARSON",
+"text": "Fågel, \"Gulärla\", skuret och bemålat trä, signerad och daterad 1974.\nLängd 12, höjd 9 cm\nBruks- och åldersrelaterat slitage, obetydligt färgbortfall på näbb.",
+"lt": []
+},
+{
+"id": 5484012,
+"artist": "",
+"text": "PUDERDOSA, came, metall, Gustav Kiaschek, Kigu of London, 1900-talets mitt.\nDiameter 8,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "came",
+"correction": "cameo"
+}
+]
+},
+{
+"id": 5483876,
+"artist": "",
+"text": "BORDSLAMPA, glas, Fåglavik, 1900-talets mitt.\nGlasmassa i limegrön ton. Höjd 26 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5424423,
+"artist": "",
+"text": "VÄGGLAMPOR, 2 st, glas, 1900-talets slut.\nCa 19 x 11 cm, djup 9 cm.\nSlitage, spricka i ena lampa.",
+"lt": []
+},
+{
+"id": 5485736,
+"artist": "JONAS GRUNDELL",
+"text": "Ljusstake, \"Nordic Light\", Designhouse, Stockholm.\nBemålat trä. 7 ljusarmar. Höjd 18 cm.\nB Bruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Nordic",
+"correction": "Nordin"
+}
+]
+},
+{
+"id": 5424946,
+"artist": "",
+"text": "ARMBANDSUR, automatiskt, Winner, 2000-tal.\nCal. A458, boettens diameter ca 4 cm.\nFungerade vid katalogiseringstillfället. Ingen funktionsgaranti lämnas. Bruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Winner",
+"correction": "Inner"
+},
+{
+"word": "Cal",
+"correction": "Al"
+}
+]
+},
+{
+"id": 5485648,
+"artist": "",
+"text": "VAS, keramik, möjligen Anna-Lisa Thomson, Upsala-Ekeby.\nHöjd ca 20,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5483727,
+"artist": "",
+"text": "BORDSLAMPA, funkis, 1930-tal.\nStomme av trä och krom. Höjd 20 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5474002,
+"artist": "",
+"text": "FOTOGENKAMIN, \"Pod 8K/Sel\", AB Pod, Kristdala, 1994.\nBottenbricka ca 34x34 cm, höjd ca 55 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Pod",
+"correction": "Ipod"
+},
+{
+"word": "Sel",
+"correction": "El"
+},
+{
+"word": "Pod",
+"correction": "Ipod"
+}
+]
+},
+{
+"id": 5485714,
+"artist": "",
+"text": "SKOMAKARLAMPOR 2 st, 1900-talets början.\nSkärmar av opalinglas, fäste av mässing. Diameter 19,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "opalinglas",
+"correction": "opalglas"
+}
+]
+},
+{
+"id": 5477328,
+"artist": "",
+"text": "YTTERFODER, porslin, Prins Eugens Waldermarsudde, Rörstrand.\nHöjd 13, diameter ca 25,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Waldermarsudde",
+"correction": "Waldemarsudde"
+}
+]
+},
+{
+"id": 5480735,
+"artist": "",
+"text": "TRÄDGÅRDSSTOLAR, 2 st, metall och trä, Melins Metall, Anderstorp.\nSitthöjd 44, rygghöjd 76 cm vardera.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5435076,
+"artist": "BENGT LINDSTRÖM",
+"text": "Komposition med figurer, litografi, signerad och numrerad 72/250.\nBladmått 49 x 34 cm. Ram 65 x 46 cm.\nEj examinerad ur ram. Blad något blekt.",
+"lt": []
+},
+{
+"id": 5475757,
+"artist": "",
+"text": "FÖNSTERLAMPOR, 2 st, tomtemotiv, keramik, 1900-tal.\nHöjd ca 14 cm vardera.\nBruks- och åldersrelaterat slitage, ej funktionstestade.",
+"lt": []
+},
+{
+"id": 5475805,
+"artist": "",
+"text": "TESERVISDELAR, 11 st, \"Blå blomst\", porslin, Royal Copenhagen, Danmark.\nBetsående av: 5 koppar, diameter ca 10 cm 5 tefat, diameter ca 15 cm mjölkkanna, höjd ca 17 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "TESERVISDELAR",
+"correction": "reservdelar"
+},
+{
+"word": "blomst",
+"correction": "bloms"
+},
+{
+"word": "Royal",
+"correction": "Royalty"
+},
+{
+"word": "Betsående",
+"correction": "Bestående"
+}
+]
+},
+{
+"id": 5416974,
+"artist": "",
+"text": "(2610-207) ARMBAND, silver, bladdekor, Asa-Silver H Olsson, Falkenberg. 1950.\nLängd 19 cm. Vikt 22,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Asa-Silver",
+"correction": "Silversalvia"
+}
+]
+},
+{
+"id": 5481358,
+"artist": "",
+"text": "PÄLS, sagamink.\nStorlek 40. Rygglängd 126, axelbredd ca 45, armlängd 50 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5474570,
+"artist": "",
+"text": "PIEDESTALER, ett par, art deco, 1930-tal.\nHöjd ca 100, avlastingsyta 26 x 26 cm.\nBruks- och åldersrelaterat slitage. Torrspricka vid ena piedestal.",
+"lt": [
+{
+"word": "deco",
+"correction": "demo"
+},
+{
+"word": "avlastingsyta",
+"correction": "avställningsyta"
+}
+]
+},
+{
+"id": 5474529,
+"artist": "",
+"text": "PINNSTOLAR, 2 st, \"Florida\", Bröderna Wigells stolfabrik. 1900-tallets andra hälft.\nBrunbetsade. Rygghöjd 84, sitthöjd ca 43 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Wigells",
+"correction": "Widells"
+}
+]
+},
+{
+"id": 5361354,
+"artist": "",
+"text": "BYRÅ, jakaranda. 1960/70-tal.\nSex lådor, alla med låsfunktion. Bredd 75, djup 37, höjd 105 cm. CITES permit is included. Exporting outside the EU will require an additional export permit.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "CITES",
+"correction": "VITES"
+},
+{
+"word": "permit",
+"correction": "termit"
+},
+{
+"word": "Exporting",
+"correction": "Exportering"
+},
+{
+"word": "outside",
+"correction": "outsider"
+},
+{
+"word": "the",
+"correction": "The"
+},
+{
+"word": "will",
+"correction": "dill"
+},
+{
+"word": "additional",
+"correction": "additionalitet"
+},
+{
+"word": "permit",
+"correction": "termit"
+}
+]
+},
+{
+"id": 5475998,
+"artist": "",
+"text": "PUNSCHMUGGAR, 4 st, silver, GAB, 1900-tal.\nDiameter ca 6,5 cm, vikt ca 130g.\nBruksslitage.",
+"lt": [
+{
+"word": "GAB",
+"correction": "BAG"
+}
+]
+},
+{
+"id": 5475656,
+"artist": "",
+"text": "MINIATYR, Tanakh/Hebreiska bibeln, i fodral av vitmetall, 1900-tal.\nAskens mått ca 43 x 33, höjd 16 mm.\nSlitage och skador.",
+"lt": []
+},
+{
+"id": 5476196,
+"artist": "",
+"text": "SKÅL/TVÅLKOPP, silver, Asprey, London, England, 1927.\nGravyr med heraldisk lilja och krona, ca 10 x 7,5 cm, vikt ca 60g.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5475737,
+"artist": "",
+"text": "MUMINMUGGAR 2 st, porslin, \"Muminpappan funderar\", \"Muminmamman och bären, Arabia, Finland.\nMoomin Characters, Höjd 8 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Arabia",
+"correction": "Rabiata"
+},
+{
+"word": "Moomin",
+"correction": "Noomi"
+},
+{
+"word": "Characters",
+"correction": "Charters"
+}
+]
+},
+{
+"id": 5415836,
+"artist": "",
+"text": "STOLAR 2 st, betsad trä, empire, Ryssland, 1800-tal.\nMed löstagbara sittdynor. Rygghöjd 90, sitthöjd 47 cm.\nSlitage, repor, fanerskador.",
+"lt": []
+},
+{
+"id": 5476120,
+"artist": "",
+"text": "SÅSSLEV, silver, A. Halberstadt eft., Köpenhamn, Danmark, 1916.\nGravyr med Bildts vapensköld, längd ca 19 cm, vikt ca 60g.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "eft",
+"correction": "fet"
+}
+]
+},
+{
+"id": 5480270,
+"artist": "BENGT RUDA",
+"text": "Stolar 2 st, Triva\", Nordiska Kompaniet NK, Stockholm 1950/60-tal.\nRygghöjd 75, sitthöjd 44 cm.\nSlitage, repor märken. Klädsel med skador.",
+"lt": [
+{
+"word": "Triva",
+"correction": "Riva"
+}
+]
+},
+{
+"id": 5478001,
+"artist": "NILS & KAJSA STRINNING",
+"text": "Vägghylla, 5 delar, 1900-talets andra hälft.\nBestående av: 2 gavlar, ca 76,5 cm 3 hyllplan ca 78 x 20 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5476113,
+"artist": "",
+"text": "LAMPSKÄRMAR, 4 st, Firma Svenskt Tenn, Stockholm, 2000-talet.\nHöjd 10, nertill diameter ca 11,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5477952,
+"artist": "",
+"text": "VÄGGHYLLA, 5 delar, stringmodell, 1900-talets andra hälft.\nBestående av: 2 gavlar, höjd ca 78 cm 3 hyllplan ca 75 x 19 cm.\nSlitage, skador, 2 upphängningskrokar saknas.",
+"lt": [
+{
+"word": "stringmodell",
+"correction": "modellerings-"
+}
+]
+},
+{
+"id": 5476017,
+"artist": "",
+"text": "LJUSSTAKAR, 1 par, silver, GAB, 1973.\nHöjd ca 5 cm.\nBruks- och åldersrelaterat slitage, fyllda fötter.",
+"lt": [
+{
+"word": "GAB",
+"correction": "BAG"
+}
+]
+},
+{
+"id": 5475268,
+"artist": "JONNE BERGSTRÖM",
+"text": "\"På hemväg\", olja på duk, signerad.\nMått 62 x 61 cm. Ram 68 x 68 cm.\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5474231,
+"artist": "",
+"text": "BYRÅ, nyrenässans, 1800-talets senare del.\nFuru med beslag av mässing. Med sex draglådor. Längd 79, bredd 53, höjd 148 cm.\nÅldersrelaterat slitage, repor, märken.",
+"lt": []
+},
+{
+"id": 5477784,
+"artist": "EDVIN STÅHL",
+"text": "PALL, \"Taburett\", Lammhults. 1970-tal.\nSitthöjd ca 45 cm.\nBruks- och åldersrelaterat slitage. Jack vid mittenskruv.",
+"lt": []
+},
+{
+"id": 5475687,
+"artist": "GUNNAR CYRÉN",
+"text": "Champagneglas, \"Nobel\", glas, Orrefors.\nHöjd ca 22 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5420991,
+"artist": "WALDEMAR BERG",
+"text": "Komposition, olja på duk, signerad.\nMotivyta ca 63 x 63 cm, rammått ca 73 x 73 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5394426,
+"artist": "",
+"text": "LJUSKRONA, plafondmodell, 1900-talets andra hälft.\nDiameter ca 48 cm.\nBruks- och åldersrelaterat slitage, saknar stickkontakt.",
+"lt": []
+},
+{
+"id": 5477297,
+"artist": "",
+"text": "KAFFESERVIS, 39 delar, porslin, \"Pompadour\", Rosenthal, Tyskland.\nKanna höjd 24 cm. 12 koppar höjd 6 cm. 12 fat diameter 15 cm. 12 assietter diameter 17,5 cm. Sockerskål och grädkanna höjd ca 12 - 14 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Rosenthal",
+"correction": "Rosenhallon"
+}
+]
+},
+{
+"id": 5475978,
+"artist": "",
+"text": "VINCOASTER/SKÅL, silver, Egypten, 1931/32.\nDiameter ca 11,5 cm, vikte ca 105g.\nSlitage, något utbuktad botten.",
+"lt": [
+{
+"word": "vikte",
+"correction": "vikt"
+}
+]
+},
+{
+"id": 5476247,
+"artist": "",
+"text": "SPEGEL, tenn, 1930-tal.\nHöjd 55, bredd 27 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5473850,
+"artist": "",
+"text": "VÄGGLAMPA, metall, modell 335/4, Pagos Armatur, 1900-tal.\nJusterbar ljuskälla, höjd ca 20 cm Etikettmärkt.\nBruks- och åldersrelaterat slitage, ej funktionstestad.",
+"lt": [
+{
+"word": "Pagos",
+"correction": "Pagod"
+},
+{
+"word": "Etikettmärkt",
+"correction": "Riktmärket"
+}
+]
+},
+{
+"id": 5467409,
+"artist": "",
+"text": "STOLAR, 4 st, \"Monaco\", IKEA, 1960-tal.\nRygghöjd 78, sitthöjd 46 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5472590,
+"artist": "",
+"text": "SÅSSLEV och OSTHYVEL. silver, modell \"Disa\", Markströms Guldsmeds Ab, Uppsala. 1978.\nSåsslev, längd 18 cm, vikt 53,5 gram. Osthyvel, längd 21 cm, vikt 64 gram.\nBruks- och åldersrelaterat slitage. Gravyr.",
+"lt": []
+},
+{
+"id": 5472705,
+"artist": "",
+"text": "MINIATYRER, samling, ca 40 st. Swarovski kristall, Österrike.\nca. 17 miniatyrer, höjd 1 - 5 cm.\nBruks- och åldersrelaterat slitage. Mindre skador kan förekomma.",
+"lt": []
+},
+{
+"id": 5433771,
+"artist": "",
+"text": "MATTA, Persisk, 302 x 204 cm.\nFloral ornamentik mot ljus botten.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Floral",
+"correction": "Kloral"
+}
+]
+},
+{
+"id": 5465369,
+"artist": "",
+"text": "ÖRHÄNGEN, 4 par, 18k guld, bl.a. Alton, Falköping. 1900-talets andra hälft.\nDiameter 3 -5 mm, ett par höjd 15 mm. Vikt 2,3 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Alton",
+"correction": "Anton"
+}
+]
+},
+{
+"id": 5467080,
+"artist": "ULRICA HYDMAN-VALLIEN",
+"text": "Glasservisdelar, 11 st, \"Poem\", glas, Boda.\nBestående av: 9 champagneglas, höjd ca 22,5 cm 2 vitvinsglas, höjd ca 19 cm.\nBruks- och åldersrelaterat slitage. ett glas med mindre nagg.",
+"lt": [
+{
+"word": "nagg",
+"correction": "gagn"
+}
+]
+},
+{
+"id": 5435151,
+"artist": "BENGT LINDSTRÖM",
+"text": "Komposition med figurer, litografi, signerad och numrerad 119/150.\nMått 51 x 73 cm. Ram 64 x 85 cm.\nFläckar vid passepartout Ej examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5474182,
+"artist": "GILLIS LUNDGREN",
+"text": "Taburett, \"Dukat\", läder och ek, IKEA, 1966.\nLängd 50, bredd 42, sitthöjd ca 38 cm.\nSlitage, repor, märken.",
+"lt": []
+},
+{
+"id": 5473885,
+"artist": "GEORGE W. HANSEN",
+"text": "Vägglampor, 2 st, ledade, metall, Hansen Lamps, New York.\nUtfälld längd 51 cm, ihopfälld längd ca 27,5 cm vardera.\nBruks- och åldersrelaterat slitage, saknar stickkontakt.",
+"lt": [
+{
+"word": "Lamps",
+"correction": "Ramps"
+},
+{
+"word": "ihopfälld",
+"correction": "hopfälld"
+}
+]
+},
+{
+"id": 5467032,
+"artist": "",
+"text": "STOL, med fotpall, galonklädsel, 1950/60-tal.\nStolens sitthöjd ca 45, rygghöjd 79 cm, fotpall höjd ca 42 cm.\nBruks- och åldersrelaterat slitage, stolens klädsel med mindre reva/märke.",
+"lt": []
+},
+{
+"id": 5476833,
+"artist": "",
+"text": "SOFFA, Chesterfieldmodell, Winchester furniture, England, 1900-talets andra hälft.\n3-sits, längd 185, sitthöjd 43, rygghöjd 75 cm.\nBruks- och åldersrelaterat slitage, fläckar, något nött läder.",
+"lt": []
+},
+{
+"id": 5472160,
+"artist": "",
+"text": "SILVERMYNT i trälåda, 19 st. Sverige och USA. 1900-tal.\n9 200 kr 1980, 1992 , 1999 och 2001. 1 10 kr 1972. 1 5 kr 1935. 2 5 kr 1959 och -62. 4 2 kr 1907-38. 2 silverdollar, 1987 resp. 1989 1 silverdollar 1971, 1/2 dollar 1963. 1 silverdollar \"Los Angeles XXIII Olympiad\". 1983. Myntlåda medföljer längd 29, bredd 26, höjd 5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "XXIII",
+"correction": "XIII"
+}
+]
+},
+{
+"id": 5459854,
+"artist": "",
+"text": "VITRINSKÅP, Louis XV-stil 1900-tal.\nMed Intarsiadekor beslag och gallerkant av mässing. Välvda glas. Längd 67, bredd 35, höjd 142 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5471451,
+"artist": "",
+"text": "LJUSKRONA, metall, rokokostil, 1900-tal.\nBehängd med prismor. Med sex ljuspunkter. Höjd 84, diameter 48 cm. Lösa prismor medföljer.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5472021,
+"artist": "",
+"text": "BYRÅ, mahogny, Svensk Möbelindustri, Swedish modern, 1940/50-tal.\nMahognyfanér med fyra draglådor, beslag av mässing. Längd 77, bredd 41, höjd 87 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Mahognyfanér",
+"correction": "Mahognyfaner"
+}
+]
+},
+{
+"id": 5473731,
+"artist": "",
+"text": "LJUSKRONA, empirestil, 1900-tal.\nStomme av metall behängs med prismor. Med en ljuspunkt. Höjd 70, diameter ca 44 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5460112,
+"artist": "",
+"text": "ÖL/DRICKBACK, betsat trä, 1900-tal.\nLängd 72, bredd 36, 24,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "DRICKBACK",
+"correction": "DRICKABACK"
+}
+]
+},
+{
+"id": 5472838,
+"artist": "",
+"text": "FICKUR, silver, sk. \"mormorsur\", Remontoir och KLOCKGÖMMA, gulmetall/glas. 1900-tal.\nFickur, diameter 34,5 mm, vikt 30,5 gram. Klockgömma, längd 120, bredd 66,5, höjd 152,5 mm.\nSlitage. Fickur går ej.",
+"lt": [
+{
+"word": "mormorsur",
+"correction": "mormorsmor"
+},
+{
+"word": "Remontoir",
+"correction": "Remontant"
+}
+]
+},
+{
+"id": 5471315,
+"artist": "",
+"text": "TAKLAMPA, mässing, glas, jugend, 1900-talets första del.\nMed glaskupa och tre ljushållare med stavar av glas. Höjd ca 50, diameter 38 cm.\nSlitage, märken, El klippt. Extra stavar medföljer.",
+"lt": []
+},
+{
+"id": 5472865,
+"artist": "",
+"text": "SKEDAR, 6 st. silver, bl.a. J.J.Gröndahl (1817-1925), Sundsvall. 1800-tal.\nLängd 19,5 - 22 cm. Vikt 280 gram.\nSlitage. Bucklor. Repor.",
+"lt": [
+{
+"word": "Gröndahl",
+"correction": "Gröndal"
+}
+]
+},
+{
+"id": 5443437,
+"artist": "ASPERÉN, ANNA",
+"text": "Småbarnens Räkne- och Bokstavsväska, Skriv- och Ritboks-Aktiebolagets Förlag.\nEn kvadratisk utfällbar \"väska\" som innehåller bokstäver och siffror i fickor. Varje ficka med en tillhörande liten illustration som t. ex. ett öga vid Ö. Mått 18 x 17 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5467182,
+"artist": "",
+"text": "BESTICK, 26 st. silver, modell \"Rosenholm\", GAB, Stockholm. 1977.\n6 gafflar, längd vikt 17,5, gram 235,5 gram. 6 knivar, längd 19,5 cm, vikt 385 gram. 2 skedar, längd 18 cm, vikt 76 gram. 12 kaffeskedar, längd 10,5 cm, vikt 152,5 gram. Totalvikt 846 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Rosenholm",
+"correction": "Rosenmoln"
+},
+{
+"word": "GAB",
+"correction": "BAG"
+}
+]
+},
+{
+"id": 5473968,
+"artist": "",
+"text": "TAKKRONA, rokokostil, 1900-tal.\nStomme av metall behängd med prismor, Med fem ljuspunkter. Höjd71, diameter 60 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5466334,
+"artist": "",
+"text": "BESTICK, 13 st. silver, modell \"Disa\", Markströms Guldsmeds Ab, Uppsala. 1978.\n3 mockaskedar, längd 10 cm, vikt 30,5 gram 3 kaffeskedar, längd 14,5 cm, vikt 76 gram. 3 gafflar, längd 17,5 gram, vikt 125,5 gram. 3 knivar, längd 20,5 gram, vikt 154 gram. 1 smörkniv, längd 36,5 gram.\nBruks- och åldersrelaterat slitage. Gravyr.",
+"lt": [
+{
+"word": "mockaskedar",
+"correction": "mockaskor"
+}
+]
+},
+{
+"id": 5473846,
+"artist": "",
+"text": "TAKLAMPA, glas, metall, 1900-tal.\nStomme av metall behängd med bärnstensfärgade glasdroppar. Tre ljuspunkter och fem ljushållare. Höjd 90, diameter 45 cm.\nBruks- och åldersrelaterat slitage. Märken.",
+"lt": []
+},
+{
+"id": 5465368,
+"artist": "",
+"text": "ÖRHÄNGEN, ett par, 18 k guld, creoler. 1900-tal.\nDiameter 28 mm. Vikt 3,2 gram.\nBruks- och åldersrelaterat slitage. Bucklor.",
+"lt": [
+{
+"word": "creoler",
+"correction": "kreoler"
+}
+]
+},
+{
+"id": 5465372,
+"artist": "",
+"text": "(2510-242) BROSCH, Sterling silver, med markasiter. 1900-tal.\nLängd 42,5 mm, vikt 5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5432698,
+"artist": "",
+"text": "BÖCKER, 7 st, Bil, Mc och dryck, bl.a. Harley Davidson, Chevrolet, Hot Rods, Whiskey, mm.\nStörsta boken mäter 28 x 30 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Rods",
+"correction": "Rons"
+},
+{
+"word": "Whiskey",
+"correction": "Whisky"
+}
+]
+},
+{
+"id": 5461760,
+"artist": "CHRISTIAN DIOR",
+"text": "Skärp, Frankrike, 1980/90-tal.\nLängd ca 100 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5464630,
+"artist": "",
+"text": "FICKUR, boett i silver, manuellt uppdrag, Breguet, tidigt 1900-tal.\nBoettens diameter ca 5 cm.\nBruks- och åldersrelaterat slitage, Fungerade vid katalogiseringstillfället. Ingen funktionsgaranti lämnas.",
+"lt": []
+},
+{
+"id": 5458364,
+"artist": "",
+"text": "BOK, Meissner (Meissen) Porzellan, (Meissen), Von Karl Bergling. Tyskland. 1900.\nKarl Berling. Leipzig: F.A. Brockhaus, år 1900. Text på tyska. Mått, 39,5 x 30 cm. 211 sidor, med 15 chromolitografier, 15 heliogravyrer, 1 markentafel, och 219 illustrationer i texten. Orginalbindning.\nSlitage, revor, märken, skador samt lös ryggdel. Förstärkt med tejp invändigt. Tejp.",
+"lt": [
+{
+"word": "Meissner",
+"correction": "Leissner"
+},
+{
+"word": "Meissen",
+"correction": "Messen"
+},
+{
+"word": "Meissen",
+"correction": "Messen"
+},
+{
+"word": "heliogravyrer",
+"correction": "heliografer"
+},
+{
+"word": "Orginalbindning",
+"correction": "Originalritning"
+}
+]
+},
+{
+"id": 5419349,
+"artist": "",
+"text": "SPEGEL, rokokostil, AB Glas & Trä Hovmantorp.\nCa 107 x 47 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5421375,
+"artist": "",
+"text": "BORDSLAMPOR ett par, mässing, 1900-tal.\nHöjd 33,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5433472,
+"artist": "",
+"text": "MATTA, guldafghan, 242 x 158 cm.\nGul botten med schematiserande mönster.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5417868,
+"artist": "SEVERIN NILSON",
+"text": "Landskapsmotiv, olja på duk, signerad.\nMotivyta ca 43 x 95 cm, rammått ca 63 x 115 cm.\nDukskada, borrhål i ram.",
+"lt": [
+{
+"word": "Dukskada",
+"correction": "Sakskada"
+}
+]
+},
+{
+"id": 5442242,
+"artist": "",
+"text": "CD-SPELARE, Denon DCD-510AE.\nBredd 43, djup 26 cm. Fjärrkontroll medföljer.\nBruks- och åldersrelaterat slitage. Ingen funktionsgaranti lämnas.",
+"lt": [
+{
+"word": "Denon",
+"correction": "Xenon"
+}
+]
+},
+{
+"id": 5465183,
+"artist": "HERMÈS",
+"text": "Scarf, siden, \"Caleche Elastique\", design Bali Barret, 2004.\nMått 88 x 86 cm. \"Caleche Elastique\".\nInga anmärkningar.",
+"lt": [
+{
+"word": "Caleche",
+"correction": "Cache"
+},
+{
+"word": "Caleche",
+"correction": "Cache"
+}
+]
+},
+{
+"id": 5425554,
+"artist": "",
+"text": "VÄGGLAMPA, modell \"V-130\", mässing, Bergboms.\nHöjd ca 48 cm.\nBruks- och åldersrelaterat slitage, fläckar, ej funktionstestad.",
+"lt": []
+},
+{
+"id": 5440362,
+"artist": "",
+"text": "ADVENTSLJUSSTAKE, gulmetall, Gnosjö Konstsmide, 1900-talets senare del.\nHöjd ca 53, bredd 46 cm. originalkartong medföljer, höjd 55, bredd ca 50 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5458961,
+"artist": "",
+"text": "SPEGEL, 18/1900-tal.\nCa 60 x 50 cm.\nBruks- och åldersrelaterat slitage, senare bemålning.",
+"lt": [
+{
+"word": "bemålning",
+"correction": "oljemålning"
+}
+]
+},
+{
+"id": 5442569,
+"artist": "BENGT LINDSTRÖM",
+"text": "Komposition med figurer, litografi, signerad och numrerad 24/100.\nMått 52 x 73 cm. Ram 71 x 89 cm.\nEj examinerad ur ram.",
+"lt": []
+},
+{
+"id": 5465379,
+"artist": "",
+"text": "(2510-248) COLLIER, Sterling silver, Cordellkedja, 1900-tal.\nLängd 41 cm. Vikt 13 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5465890,
+"artist": "",
+"text": "VERKTYGSVAGN, \"Assistent\", Hazet, Tyskland, 1900-talets mitt.\nVerktygsvagn, industrimodell, på hjul, 4 plan, lackerad metall. Höjd ihopfälld 94, längd 68, bredd 36 cm.\nBruks- och åldersrelaterat slitage. Rost, märken.",
+"lt": [
+{
+"word": "Hazet",
+"correction": "Hatet"
+},
+{
+"word": "ihopfälld",
+"correction": "hopfälld"
+}
+]
+},
+{
+"id": 5442618,
+"artist": "BENGT LINDSTRÖM",
+"text": "komposition ur mappen \"La Grande Fête\", litografi, signerad och numrerad 203/250.\nMått 52 x 72 cm. Ram 72 x 91 cm.\nEj examinerad ur ram.",
+"lt": [
+{
+"word": "Grande",
+"correction": "Yrande"
+},
+{
+"word": "Fête",
+"correction": "Fete"
+}
+]
+},
+{
+"id": 5465377,
+"artist": "",
+"text": "(2510-246) RING, Sterling silver, med tigeröga, Bengt Hallberg Guldsmeds AB, Köping. 1972.\nStorlek/innerdiameter 18,5 mm (variabel). Bruttovikt 9,4 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5464604,
+"artist": "",
+"text": "FICKUR, manuellt uppdrag, L. Björnström Sundsvall, 18/1900-tal.\nMetallboett, urverk märkn L. Björnström Sundsvall, boettens diameter ca 5 cm.\nBruks- och åldersrelaterat slitage. defekt urverk.",
+"lt": [
+{
+"word": "Metallboett",
+"correction": "Metallbit"
+},
+{
+"word": "märkn",
+"correction": "märk"
+}
+]
+},
+{
+"id": 5465380,
+"artist": "",
+"text": "(2510-249) ARMBAND, Sterling silver, Finland. 1900-talets andra hälft.\nLängd 19 cm. Vikt 10,5 gram.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5464238,
+"artist": "",
+"text": "VÄGGLAMPA, för utomhusbruk, metall, 1900-talets andra hälft.\nLängd från vägg 24, höjd ca 35 cm.\nBruks- och åldersrelaterat slitage, saknar stickkontakt.",
+"lt": []
+},
+{
+"id": 5465376,
+"artist": "",
+"text": "(2510-246) HÄNGE, silver, bärnsten, 1900-tal.\nHänge, höjd 58 mm, kedja \"pansarlänk\", längd 48 mm. Bruttovikt.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5465146,
+"artist": "",
+"text": "ROLEX KLOCKASK, Geneve Suisse 31.00.04.\nEndast klockask samt ytterbox. Putsduk medföljer. Mått 15 x 11,5 x 7,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "KLOCKASK",
+"correction": "KLOCKAS"
+},
+{
+"word": "Geneve",
+"correction": "Genève"
+},
+{
+"word": "Suisse",
+"correction": "Sussie"
+},
+{
+"word": "klockask",
+"correction": "klockas"
+}
+]
+},
+{
+"id": 5421696,
+"artist": "",
+"text": "VÄGGLAMPETTER, ett par, mässing, prismor, 1900-tal.\nHöjd 24 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5473792,
+"artist": "",
+"text": "VÄGGLAMPA, \"modell. 8250\", mässing, Falkenbergs Belysning, 1900-tal.\nJusterbar ljuskälla, höjd ca 37 cm.\nBruks- och åldersrelaterat slitage, ej funktionstestat.",
+"lt": []
+},
+{
+"id": 5472729,
+"artist": "",
+"text": "SALTKAR, silver och glas, 1900-tal.\nSked längd ca 5,5 cm Karets längd ca 6 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5421221,
+"artist": "",
+"text": "SKÅL på fot, porslin, Echt Kobalt, PMP, Tyskland.\nHöjd 20,5 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Echt",
+"correction": "Eget"
+},
+{
+"word": "Kobalt",
+"correction": "Kobolt"
+},
+{
+"word": "PMP",
+"correction": "PPM"
+}
+]
+},
+{
+"id": 5467265,
+"artist": "DYKARHJÄLM, C",
+"text": "A Lindqvist, Stockholm, omkring sekelskiftet 1900.\nMärkt. Koppar och mässing. Höjd ca 28 cm.\nÅldersrelaterat slitage, märken. Ett fönsterglas och metallskydd saknas. Buckla förekommer.",
+"lt": []
+},
+{
+"id": 5436217,
+"artist": "MARIANNE WESTMAN",
+"text": "karott med lock, flintgods, \"Granada\", Rörstrand.\nLängd ca 24 cm.\nBruksslitage.",
+"lt": []
+},
+{
+"id": 5413393,
+"artist": "JOHNNY OPPENHEIMER",
+"text": "Stilleben med kopparbunke och äpplen, olja på duk, signerad.\nMotivyta ca 48 x 58 cm, rammått ca 62 x 72 cm\nInga anmärkningar.",
+"lt": []
+},
+{
+"id": 5437881,
+"artist": "",
+"text": "SKYTTEMÄRKEN, 3 st, Hem och härd, silver, 1900-tal.\nHöjd ca 4 cm vardera Vikt ca 27g.\nBruks- och åldersrelaterat slitage.",
+"lt": []
+},
+{
+"id": 5443752,
+"artist": "",
+"text": "STOL, \"Chrome Chair\", galon och stålrör, 2000-tal.\nSitthöjd ca 40, rygghöjd 76 cm.\nBruks- och åldersrelaterat slitage.",
+"lt": [
+{
+"word": "Chair",
+"correction": "Chai"
+}
+]
+},
+{
+"id": 5428876,
+"artist": "MALTE NYBERG TOLF",
+"text": "Porträtt, litografi, monogramsignerad.\nMått 60,5 x 44 cm. Ram 64 x 47 cm.\nEj examinerad ur ram. Hanteringsveck.",
+"lt": []
+}
+]
+}

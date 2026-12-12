@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const saveOwnCompanyButton = document.getElementById('save-own-company');
   const enablePubScannerCheckbox = document.getElementById('enable-pub-scanner');
   const pubScanSpellEngineSelect = document.getElementById('pub-scan-spell-engine');
+  const pubScanTrustedCheckbox = document.getElementById('pub-scan-trusted-reviewer');
   const dashboardTokenInput = document.getElementById('dashboard-token');
   const saveDashboardTokenButton = document.getElementById('save-dashboard-token');
   const outletSupabaseUrlInput = document.getElementById('outlet-supabase-url');
@@ -48,6 +49,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   saveOwnCompanyButton.addEventListener('click', saveOwnCompanySetting);
   enablePubScannerCheckbox.addEventListener('change', savePubScannerSetting);
   pubScanSpellEngineSelect.addEventListener('change', savePubScanSpellEngine);
+  pubScanTrustedCheckbox.addEventListener('change', savePubScanTrusted);
   saveDashboardTokenButton.addEventListener('click', saveDashboardToken);
   saveOutletConfigButton.addEventListener('click', saveOutletConfig);
   saveSpellcheckConfigButton.addEventListener('click', saveSpellcheckConfig);
@@ -405,9 +407,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       enablePubScannerCheckbox.checked = result.enablePubScanner === true;
       const { pubScanSpellEngine } = await chrome.storage.local.get(['pubScanSpellEngine']);
       pubScanSpellEngineSelect.value = pubScanSpellEngine === 'haiku' ? 'haiku' : 'languagetool';
+      const { pubScanTrustedReviewer } = await chrome.storage.local.get(['pubScanTrustedReviewer']);
+      pubScanTrustedCheckbox.checked = pubScanTrustedReviewer === true;
     } catch (error) {
       console.error('Error loading pub scanner setting:', error);
       enablePubScannerCheckbox.checked = false;
+    }
+  }
+
+  async function savePubScanTrusted() {
+    const on = pubScanTrustedCheckbox.checked;
+    try {
+      await chrome.storage.local.set({ pubScanTrustedReviewer: on });
+      showStatus(on ? 'Den här datorn kan godkänna Kontrollera-ord.' : 'Kontrollera-ord visas bara (ingen ✓).', 'success');
+    } catch (error) {
+      console.error('Error saving trusted reviewer setting:', error);
     }
   }
 

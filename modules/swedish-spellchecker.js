@@ -10,7 +10,7 @@ export const COMMON_MISSPELLINGS = {
   'ungf.': 'ungefär',
   'inkll.': 'inkl.',
   'exkll.': 'exkl.',
-  'colier': 'collier', 'collie': 'collier', 'kolier': 'collier',
+  'colier': 'collier', 'kolier': 'collier',
   'briliant': 'briljant', 'brilljant': 'briljant',
   'brutovikt': 'bruttovikt', 'brutovigt': 'bruttovikt',
   'nettovigt': 'nettovikt',
@@ -41,7 +41,6 @@ export class SwedishSpellChecker {
       
       // Materials
       { word: 'silver', misspellings: ['sylver', 'silwer'], category: 'material' },
-      { word: 'guld', misspellings: ['gull'], category: 'material' },
       { word: 'koppar', misspellings: ['kopar'], category: 'material' },
       { word: 'mässing', misspellings: ['masing', 'mesing'], category: 'material' },
       { word: 'porslin', misspellings: ['porlin', 'porslinn'], category: 'material' },
@@ -51,7 +50,7 @@ export class SwedishSpellChecker {
       
       // Conditions (removed self-references)
       { word: 'skador', misspellings: ['skadoor'], category: 'condition' },
-      { word: 'repor', misspellings: ['reppar', 'repar'], category: 'condition' },
+      { word: 'repor', misspellings: ['reppar'], category: 'condition' },
       { word: 'nagg', misspellings: ['nag'], category: 'condition' },
       { word: 'fläckar', misspellings: ['fleckar', 'flackar'], category: 'condition' },
       { word: 'sprickor', misspellings: ['sprikor'], category: 'condition' },
@@ -65,7 +64,7 @@ export class SwedishSpellChecker {
       
       // Common verbs/adjectives (removed self-references and valid inflections)
       { word: 'signerad', misspellings: ['signeradt'], category: 'description' },
-      { word: 'märkt', misspellings: ['markt', 'märt'], category: 'description' },
+      { word: 'märkt', misspellings: ['märt'], category: 'description' },
       { word: 'daterad', misspellings: ['dateradt', 'datered'], category: 'description' },
       { word: 'handmålad', misspellings: ['handmalad'], category: 'description' },
       { word: 'förgylld', misspellings: ['forgylld', 'förgöld'], category: 'description' },
@@ -103,7 +102,6 @@ export class SwedishSpellChecker {
       { word: 'litografi', misspellings: ['lithografi', 'litograaf'], category: 'art' },
       { word: 'etsning', misspellings: ['etsninng'], category: 'art' },
       { word: 'skulptur', misspellings: ['skulptrur'], category: 'art' },
-      { word: 'målning', misspellings: ['malning'], category: 'art' },
       
       // Furniture terms  
       { word: 'möbler', misspellings: ['mobler'], category: 'furniture' },
@@ -115,7 +113,7 @@ export class SwedishSpellChecker {
       { word: 'smycken', misspellings: ['smyken'], category: 'jewelry' },
       { word: 'berlocker', misspellings: ['berloker', 'berlocks'], category: 'jewelry' },
       { word: 'diamanter', misspellings: ['diaments'], category: 'jewelry' },
-      { word: 'edelstenar', misspellings: ['adelstenar', 'edelstener'], category: 'jewelry' },
+      { word: 'ädelstenar', misspellings: ['adelstenar', 'edelstener'], category: 'jewelry' },
       { word: 'collier', misspellings: ['colier', 'kolier'], category: 'jewelry' },
       { word: 'briljant', misspellings: ['briliant', 'brilljant'], category: 'jewelry' },
       { word: 'halsband', misspellings: ['halstband', 'halband'], category: 'jewelry' },

@@ -8,6 +8,7 @@
  */
 
 import { classifyFlag } from './modules/spellcheck-confidence.js';
+import { buildDictionary, checkText } from './modules/consensus-spellcheck.js';
 // Static import — dynamic import() is disallowed in ServiceWorkerGlobalScope,
 // and this module-type service worker supports static imports fine.
 import { SwedishSpellChecker } from './modules/swedish-spellchecker.js';
@@ -24,7 +25,9 @@ const PUB_SCAN_CACHE_KEY = 'publicationScanResults';
 const PUB_SCAN_PROGRESS_KEY = 'publicationScanProgress';
 const PUB_SCAN_SPELL_CACHE_KEY = 'pubScanSpellCache_v2';
 const PUB_SCAN_SPELL_VERSION_KEY = 'pubScanSpellVersion';
-const PUB_SCAN_SPELL_VERSION = 8; // Bumped: spell engine is now selectable (default back to LanguageTool) — discard Haiku-era cached results
+const PUB_SCAN_SPELL_VERSION = 9; // Bumped: consensus-dictionary spellcheck (cache now holds raw confirmer words, not verdicts)
+const PUB_SCAN_TIER_STATS_KEY = 'pubScanTierStats';
+const CONSENSUS_DICT_PATH = 'data/consensus-dictionary-v1.json';
 const PUB_SCAN_STICKY_KEY = 'publicationScanStickyErrors';
 const STICKY_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const PUB_SCAN_MIN_DESC_LENGTH = 40;
@@ -66,6 +69,24 @@ async function loadMisspellingsMap() {
     console.warn('[PubScanBG] Spell cache migration failed:', e.message);
   }
   return misspellingsMap;
+}
+
+// ─── Consensus dictionary (bundled, loaded once per service-worker wake) ──
+// See docs/consensus-dictionary/BUILD-SPEC.md. If it fails to load, the
+// scanner falls back to the legacy LanguageTool + filter pipeline.
+let consensusDict = null;
+let consensusDictFailed = false;
+
+async function loadConsensusDict() {
+  if (consensusDict || consensusDictFailed) return consensusDict;
+  try {
+    const resp = await fetch(chrome.runtime.getURL(CONSENSUS_DICT_PATH));
+    consensusDict = buildDictionary(await resp.json());
+  } catch (e) {
+    consensusDictFailed = true;
+    console.warn('[PubScanBG] Consensus dictionary failed to load — using legacy spellcheck:', e.message);
+  }
+  return consensusDict;
 }
 
 // ─── Offscreen document management ──────────────────────────────────
@@ -241,9 +262,117 @@ async function runPhase2Checks(editData, dictMap, itemId) {
     }
   }
 
-  // Spellcheck (engine per the popup setting — LanguageTool by default, Haiku
-  // 5.5 opt-in; merged with the curated dictionary pass, with caching)
+  // Spellcheck. Primary: consensus dictionary + confirmer (two tiers, red
+  // "Stavfel" and grey "Kontrollera"). Fallback if the dictionary is missing:
+  // the legacy LanguageTool/Haiku + filters pipeline below.
   const combinedText = [editData.editTitle || editData.title, editData.description, editData.condition].filter(Boolean).join(' ');
+  const consensus = await consensusSpellcheck([editData.editTitle || editData.title, editData.description, editData.condition], editData.artist, itemId, dictMap);
+  if (consensus) {
+    issues.push(...spellIssuesFromFlags(consensus.flags));
+  } else {
+    issues.push(...await legacySpellIssues(combinedText, editData, dictMap, itemId));
+  }
+
+  // Repeated measurement units
+  const descText = editData.description || '';
+  const descLines = descText.replace(/<[^>]*>/g, '').split(/\n/);
+  for (const line of descLines) {
+    const unitMatches = line.match(/\d+([.,]\d+)?\s*(cm|mm)\b/gi);
+    if (unitMatches && unitMatches.length >= 3) {
+      const units = unitMatches.map(m => m.match(/(cm|mm)/i)?.[1]?.toLowerCase());
+      if (units.every(u => u === units[0])) {
+        issues.push({ text: `Måttenhet upprepas — skriv "${units[0]}" bara efter sista måttet`, severity: 'warning' });
+        break;
+      }
+    }
+  }
+
+  return issues;
+}
+
+// ─── Consensus spellcheck ───────────────────────────────────────────
+
+// Runs the chain on an item's fields (title, description, condition), joined
+// by newlines so each field starts a sentence. Returns { flags, ok } or null
+// when the dictionary is unavailable. The confirmer (LanguageTool/Haiku) result is
+// cached per item+text; the chain verdict is never cached, so whitelist and
+// dictionary changes apply on the next scan.
+async function consensusSpellcheck(fields, artist, itemId, dictMap) {
+  const d = await loadConsensusDict();
+  if (!d) return null;
+  const clean = fields
+    .filter(Boolean)
+    .map(f => String(f).replace(/<[^>]*>/g, ' ').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').trim())
+    .filter(Boolean)
+    .join('\n');
+  const conf = await getConfirmerWords(itemId, clean);
+  const ltRejects = new Set(conf.words.flatMap(w => String(w.word || '').toLowerCase().split(/\s+/)));
+  const whitelist = new Set([...(learnedWhitelist || []), ...(safeWordsSet || [])]);
+  const flags = checkText(clean, d, {
+    artist: artist || '',
+    whitelist,
+    rejected: learnedRejected || new Set(),
+    curated: new Map(Object.entries(dictMap || {})),
+    ltRejects,
+  });
+  return { flags, ok: conf.ok };
+}
+
+// Confirmer words for a text: cached raw LanguageTool/Haiku findings.
+// A failed confirmer is never cached (next scan retries).
+async function getConfirmerWords(itemId, text) {
+  if (itemId) {
+    const cached = await getCachedSpellcheck(itemId, text, 'consensus-v1');
+    if (cached) return { words: cached, ok: true };
+  }
+  let result;
+  if ((await getSpellEngine()) === 'haiku') {
+    try {
+      result = { words: await checkSpellingAI(text), ok: true };
+    } catch (err) {
+      if (err?.code !== 'NO_API_KEY') result = { words: [], ok: false };
+    }
+  }
+  if (!result) {
+    const lt = await checkSpellingLanguageTool(text);
+    result = { words: lt || [], ok: lt !== null };
+  }
+  if (result.ok && itemId) await setCachedSpellcheck(itemId, text, result.words, 'consensus-v1');
+  return result;
+}
+
+// Flags → scan issues: red "Stavfel" (spelling + formatting) and grey
+// "Kontrollera" (check). spellWords carry kind/tier for the dashboard chips.
+function spellIssuesFromFlags(flags) {
+  const toWord = f => ({
+    word: f.word,
+    correction: f.correction || '',
+    confidence: classifyFlag(f.word, f.correction || ''),
+    curated: !!f.curated,
+    kind: f.kind,
+  });
+  const red = flags.filter(f => f.kind !== 'check');
+  const grey = flags.filter(f => f.kind === 'check');
+  const issues = [];
+  if (red.length) {
+    issues.push({
+      text: `Stavfel: ${red.map(f => `"${f.word}" → "${f.correction || ''}"`).join(', ')}`,
+      severity: 'critical', tier: 'spelling', spellWords: red.map(toWord),
+    });
+  }
+  if (grey.length) {
+    issues.push({
+      text: `Kontrollera: ${grey.map(f => `"${f.word}"`).join(', ')}`,
+      severity: 'info', tier: 'check', spellWords: grey.map(toWord),
+    });
+  }
+  return issues;
+}
+
+// ─── Legacy spellcheck (fallback when the consensus dictionary is missing) ──
+
+async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
+  const issues = [];
   let spellingErrors;
   if (itemId) {
     const cached = await getCachedSpellcheck(itemId, combinedText);
@@ -285,23 +414,8 @@ async function runPhase2Checks(editData, dictMap, itemId) {
       confidence: classifyFlag(e.word, e.correction), // 'different-word' | 'near-edit'
       curated: isCuratedFlag(e.word, dictMap)
     }));
-    issues.push({ text: `Stavfel: ${corrections}`, severity: 'critical', spellWords });
+    issues.push({ text: `Stavfel: ${corrections}`, severity: 'critical', tier: 'spelling', spellWords });
   }
-
-  // Repeated measurement units
-  const descText = editData.description || '';
-  const descLines = descText.replace(/<[^>]*>/g, '').split(/\n/);
-  for (const line of descLines) {
-    const unitMatches = line.match(/\d+([.,]\d+)?\s*(cm|mm)\b/gi);
-    if (unitMatches && unitMatches.length >= 3) {
-      const units = unitMatches.map(m => m.match(/(cm|mm)/i)?.[1]?.toLowerCase());
-      if (units.every(u => u === units[0])) {
-        issues.push({ text: `Måttenhet upprepas — skriv "${units[0]}" bara efter sista måttet`, severity: 'warning' });
-        break;
-      }
-    }
-  }
-
   return issues;
 }
 
@@ -335,12 +449,13 @@ async function saveSpellCache() {
 
 // The hash is scoped to the active engine so LanguageTool and Haiku results
 // never collide in either the local or the shared (Worker) cache.
-async function spellHash(text) {
-  return simpleHash(`${await getSpellEngine()}|${text}`);
+// `mode` keeps legacy verdict caches and consensus confirmer caches apart.
+async function spellHash(text, mode = 'legacy') {
+  return simpleHash(`${mode}|${await getSpellEngine()}|${text}`);
 }
 
-async function getCachedSpellcheck(itemId, text) {
-  const hash = await spellHash(text);
+async function getCachedSpellcheck(itemId, text, mode = 'legacy') {
+  const hash = await spellHash(text, mode);
 
   // L1: Local chrome.storage cache (instant, per-browser)
   const cache = await loadSpellCache();
@@ -358,8 +473,8 @@ async function getCachedSpellcheck(itemId, text) {
   return null; // True cache miss — need to run the spellchecker
 }
 
-async function setCachedSpellcheck(itemId, text, results) {
-  const hash = await spellHash(text);
+async function setCachedSpellcheck(itemId, text, results, mode = 'legacy') {
+  const hash = await spellHash(text, mode);
 
   // L1: Local cache
   const cache = await loadSpellCache();
@@ -456,7 +571,7 @@ async function getSpellEngine() {
 // Returns { errors, cacheable }.
 async function runSpellcheck(text) {
   if ((await getSpellEngine()) !== 'haiku') {
-    return { errors: validateSpellingResults(await checkSpellingLanguageTool(text)), cacheable: true };
+    return { errors: validateSpellingResults((await checkSpellingLanguageTool(text)) || []), cacheable: true };
   }
   try {
     return { errors: validateSpellingResults(await checkSpellingAI(text), { properNounGuard: false }), cacheable: true };
@@ -466,7 +581,7 @@ async function runSpellcheck(text) {
         loggedLanguageToolFallback = true;
         console.info('[PubScanBG] No Anthropic API key set — spellcheck falling back to LanguageTool');
       }
-      return { errors: validateSpellingResults(await checkSpellingLanguageTool(text)), cacheable: true };
+      return { errors: validateSpellingResults((await checkSpellingLanguageTool(text)) || []), cacheable: true };
     }
     console.warn('[PubScanBG] AI spellcheck failed — skipping (not cached):', err?.message || err);
     return { errors: [], cacheable: false };
@@ -508,7 +623,7 @@ async function checkSpellingLanguageTool(text) {
 
     if (!response.ok) {
       console.warn(`[PubScanBG] LanguageTool HTTP ${response.status}`);
-      return [];
+      return null; // failure — callers must not cache this as "no errors"
     }
 
     const data = await response.json();
@@ -526,9 +641,9 @@ async function checkSpellingLanguageTool(text) {
     if (e.name === 'AbortError') {
       console.warn('[PubScanBG] LanguageTool request timed out');
     }
-    // Silently fail — no spellcheck for this item
+    // Failure (timeout/network) — null so callers never cache it as "no errors"
   }
-  return [];
+  return null;
 }
 
 // `properNounGuard` exists for LanguageTool, which flags every unknown proper
@@ -585,6 +700,7 @@ function isCuratedFlag(word, dictMap) {
 // Loaded once per scan run, cached ~30 min. Applied in validateSpellingResults
 // so a confirmed word never flags again, on any item, for anyone.
 let learnedWhitelist = null;        // Set<string> of lowercase words
+let learnedRejected = null;         // Set<string> of lowercase words confirmed as misspellings
 let learnedWhitelistFetchedAt = 0;
 const WHITELIST_TTL_MS = 30 * 60 * 1000;
 
@@ -599,6 +715,9 @@ async function loadLearnedWhitelist(force = false) {
     try {
       const rows = await scFetch('GET', '/whitelist?status=active');
       if (Array.isArray(rows)) shared = rows.map(r => String(r.word).toLowerCase());
+      // Words confirmed WRONG in the review view — the consensus chain always flags them.
+      const rej = await scFetch('GET', '/whitelist?status=rejected');
+      if (Array.isArray(rej)) learnedRejected = new Set(rej.map(r => String(r.word).toLowerCase()));
     } catch (e) {
       // Keep whatever we had; don't break scanning if the backend is unreachable.
     }
@@ -789,8 +908,8 @@ export async function runBackgroundPublicationScan() {
         showUrl: showUrl,
         issues: allIssues.map(i => typeof i === 'string'
           ? { text: i, severity: 'warning' }
-          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords } : {}) }),
-        severity: hasCritical ? 'critical' : 'warning',
+          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords, tier: i.tier || 'spelling' } : {}) }),
+        severity: hasCritical ? 'critical' : (allIssues.every(i => typeof i === 'object' && i.severity === 'info') ? 'info' : 'warning'),
         imageCount: item.editData ? item.editData.imageCount : (item.hasImage ? null : 0),
         hasKeywords: hasKeywords,
         estimate: estimate
@@ -816,6 +935,7 @@ export async function runBackgroundPublicationScan() {
     await chrome.storage.local.set({ [PUB_SCAN_CACHE_KEY]: result });
     await saveSpellCache();
     await promoteStickyErrors(result);
+    await updateTierStats(result, new Set(allItems.filter(it => it.editData).map(it => it.itemId)));
     clearProgress();
     return result;
 
@@ -827,6 +947,65 @@ export async function runBackgroundPublicationScan() {
     scanRunning = false;
     // Close offscreen document to free resources
     closeOffscreen();
+  }
+}
+
+// ─── Tier accuracy stats (dashboard "Träffsäkerhet per vecka") ──────
+// Per ISO week and tier (spelling = red "Stavfel", check = grey "Kontrollera"):
+//   flagged   — new (item, word) flags seen this week
+//   fixed     — a flagged word disappeared while the item was still in the queue
+//               and the word was not whitelisted ⇒ the cataloguer corrected it (true alarm)
+//   confirmed — someone clicked ✓ "rätt ord" (false alarm); written by the dashboard
+// False share = confirmed / (confirmed + fixed). Items that leave the queue with
+// the flag unresolved are dropped (no verdict). Formatting flags are not counted.
+
+export function isoWeek(date = new Date()) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+const emptyTierWeek = () => ({
+  spelling: { flagged: 0, fixed: 0, confirmed: 0 },
+  check: { flagged: 0, fixed: 0, confirmed: 0 },
+});
+
+async function updateTierStats(scanResult, scannedIds) {
+  try {
+    const stored = (await chrome.storage.local.get(PUB_SCAN_TIER_STATS_KEY))[PUB_SCAN_TIER_STATS_KEY] || {};
+    const stats = { open: stored.open || {}, weeks: stored.weeks || {} };
+    const week = isoWeek();
+    const w = stats.weeks[week] || (stats.weeks[week] = emptyTierWeek());
+
+    const current = new Map(); // "itemId|word" → tier
+    for (const item of [...(scanResult.critical || []), ...(scanResult.warnings || [])]) {
+      for (const issue of item.issues || []) {
+        if (!Array.isArray(issue.spellWords)) continue;
+        for (const sw of issue.spellWords) {
+          if (sw.kind === 'formatting') continue;
+          current.set(`${item.itemId}|${String(sw.word || '').toLowerCase()}`, issue.tier === 'check' ? 'check' : 'spelling');
+        }
+      }
+    }
+    for (const [key, tier] of current) {
+      if (!stats.open[key]) { stats.open[key] = { tier, week }; w[tier].flagged++; }
+    }
+    const whitelist = learnedWhitelist || new Set();
+    for (const [key, o] of Object.entries(stats.open)) {
+      if (current.has(key)) continue;
+      const [id, word] = key.split('|');
+      // Still in the queue and scanned OK, word not whitelisted ⇒ it was corrected.
+      if (scannedIds.has(Number(id)) && !whitelist.has(word)) w[o.tier === 'check' ? 'check' : 'spelling'].fixed++;
+      delete stats.open[key];
+    }
+    // Keep the last 12 weeks.
+    for (const k of Object.keys(stats.weeks).sort().slice(0, -12)) delete stats.weeks[k];
+    await chrome.storage.local.set({ [PUB_SCAN_TIER_STATS_KEY]: stats });
+  } catch (e) {
+    console.warn('[PubScanBG] Tier stats update failed:', e.message);
   }
 }
 
@@ -877,7 +1056,7 @@ async function promoteStickyErrors(scanResult) {
         showUrl: item.showUrl || (item.editUrl ? item.editUrl.replace(/\/edit$/, '') : null),
         issues: spellingIssues.map(i => typeof i === 'string'
           ? { text: i, severity: 'critical' }
-          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords } : {}) }),
+          : { text: i.text, severity: i.severity, ...(i.spellWords ? { spellWords: i.spellWords, tier: i.tier || 'spelling' } : {}) }),
         estimate: item.estimate || 0,
         firstDetectedAt: sticky[item.itemId]?.firstDetectedAt || now,
         lastCheckedAt: now,
@@ -958,19 +1137,28 @@ export async function recheckStickyErrors() {
 
           const combinedText = [editFields.editTitle, showData.description, showData.condition].filter(Boolean).join(' ');
 
-          const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
-          // Transient AI failure: leave the sticky entry untouched rather than
-          // treating "no result" as "fixed".
-          if (!cacheable) return;
-          let spellingErrors = checkerErrors;
-          // Merge dictionary results
-          const dictErrors = checkSpellingDict(combinedText, dictMap);
-          const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
-          for (const de of dictErrors) {
-            if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
+          let spellingErrors;
+          const consensus = await consensusSpellcheck([editFields.editTitle, showData.description, showData.condition], editFields.artist, entry.itemId, dictMap);
+          if (consensus) {
+            // Transient confirmer failure: leave the sticky entry untouched.
+            if (!consensus.ok) return;
+            // Sticky rows are the red tier only ("Kontrollera" never becomes sticky).
+            spellingErrors = consensus.flags.filter(f => f.kind !== 'check');
+          } else {
+            const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
+            // Transient AI failure: leave the sticky entry untouched rather than
+            // treating "no result" as "fixed".
+            if (!cacheable) return;
+            spellingErrors = checkerErrors;
+            // Merge dictionary results
+            const dictErrors = checkSpellingDict(combinedText, dictMap);
+            const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
+            for (const de of dictErrors) {
+              if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
+            }
+            // Suppress whitelisted words (same final pass as the main scan).
+            spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editFields.artist);
           }
-          // Suppress whitelisted words (same final pass as the main scan).
-          spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editFields.artist);
 
           entry.lastCheckedAt = now;
           // Update title in case it was changed
@@ -988,9 +1176,10 @@ export async function recheckStickyErrors() {
               word: e.word,
               correction: e.correction,
               confidence: classifyFlag(e.word, e.correction),
-              curated: isCuratedFlag(e.word, dictMap)
+              curated: e.curated ?? isCuratedFlag(e.word, dictMap),
+              kind: e.kind || 'spelling'
             }));
-            entry.issues = [{ text: `Stavfel: ${corrections}`, severity: 'critical', spellWords }];
+            entry.issues = [{ text: `Stavfel: ${corrections}`, severity: 'critical', tier: 'spelling', spellWords }];
           }
         } catch (e) {
           // Could not re-check — keep in sticky but don't remove
@@ -1011,4 +1200,6 @@ export async function recheckStickyErrors() {
   }
 }
 
-export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY };
+export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_TIER_STATS_KEY };
+// Test hooks (docs/consensus-dictionary/smoke-scanner.mjs).
+export const __test = { runPhase2Checks, updateTierStats, loadMisspellingsMap };

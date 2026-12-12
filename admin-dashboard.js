@@ -596,6 +596,42 @@
   const PUB_SCAN_STICKY_KEY = 'publicationScanStickyErrors';
   const PUB_SCAN_LOCAL_WHITELIST_KEY = 'pubScanLocalWhitelist'; // { word: true } — instant local mirror of confirmed words
   const PUB_SCAN_HIGH_VALUE_THRESHOLD = 3000; // SEK — items at or above this estimate are "high value"
+  const PUB_SCAN_TIER_STATS_KEY = 'pubScanTierStats'; // weekly accuracy per tier (written by the scanner + ✓)
+  const PUB_SCAN_TRUSTED_KEY = 'pubScanTrustedReviewer'; // popup: this machine may ✓ grey "Kontrollera" words
+  const PUB_SCAN_CHECK_GROUP = 'Kontrollera stavning';
+
+  // ISO week "2026-W50" — same as isoWeek() in publication-scanner-bg.js.
+  function pubScanIsoWeek(date = new Date()) {
+    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const day = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    const week = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    return `${d.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+  }
+
+  // "Träffsäkerhet per vecka": false share per tier = ✓ ÷ (✓ + corrected).
+  function tierStatsHTML(stats) {
+    const weeks = stats && stats.weeks ? Object.keys(stats.weeks).sort().slice(-6).reverse() : [];
+    if (!weeks.length) return '';
+    const cell = t => {
+      const decided = (t?.confirmed || 0) + (t?.fixed || 0);
+      return decided ? `${Math.round(100 * t.confirmed / decided)} % <span class="ext-pubscan__tierstats-n">(${t.confirmed}/${decided})</span>` : '—';
+    };
+    const rows = weeks.map(wk => {
+      const w = stats.weeks[wk] || {};
+      return `<tr><td>v${escapeHTML(wk.slice(-2))}</td><td>${cell(w.spelling)}</td><td>${w.spelling?.flagged || 0}</td><td>${cell(w.check)}</td><td>${w.check?.flagged || 0}</td></tr>`;
+    }).join('');
+    return `
+      <details class="ext-pubscan__tierstats">
+        <summary>📊 Träffsäkerhet per vecka</summary>
+        <table class="ext-pubscan__tierstats-table">
+          <thead><tr><th>Vecka</th><th>🔴 Stavfel, falsklarm</th><th>nya</th><th>⚪ Kontrollera, falsklarm</th><th>nya</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="ext-pubscan__tierstats-note">Falsklarm = ✓ «rätt ord» ÷ (✓ + rättade i föremålet). Ligger Kontrollera under 20 % flera veckor i rad kan regeln flyttas upp till rött.</div>
+      </details>`;
+  }
 
   // The wrapper <div> around Auctionet's "Datainsikter" <h2> + #statistics
   // Metabase embed. Our widgets are inserted ABOVE this so the useful info
@@ -782,6 +818,13 @@
         shared.data.forEach(r => r?.word && whitelist.add(String(r.word).toLowerCase()));
       }
     } catch (e) { /* fail open — show unfiltered */ }
+    let trustedReviewer = false;
+    let tierStats = null;
+    try {
+      const r = await new Promise(resolve => chrome.storage.local.get([PUB_SCAN_TRUSTED_KEY, PUB_SCAN_TIER_STATS_KEY], resolve));
+      trustedReviewer = r[PUB_SCAN_TRUSTED_KEY] === true;
+      tierStats = r[PUB_SCAN_TIER_STATS_KEY] || null;
+    } catch (e) { /* optional */ }
     // Drops whitelisted words; returns null when the item has no issues left.
     const stripWhitelisted = (item) => {
       if (!whitelist.size) return item;
@@ -821,7 +864,7 @@
         // Group ALL spelling issues under one "Stavfel" header (each item has a
         // different word combo, so grouping by the full text would make every
         // item its own singleton group). Per-word chips live on the inner rows.
-        const issueText = isSpell ? 'Stavfel' : (typeof issue === 'string' ? issue : issue.text);
+        const issueText = isSpell ? (issue.tier === 'check' ? PUB_SCAN_CHECK_GROUP : 'Stavfel') : (typeof issue === 'string' ? issue : issue.text);
         const issueSeverity = typeof issue === 'string' ? item.severity : issue.severity;
         if (!issueGroups[issueText]) issueGroups[issueText] = { severity: issueSeverity, items: [] };
         issueGroups[issueText].items.push(item);
@@ -831,15 +874,19 @@
     // Derive header counts from groups so they match what the user sees
     const criticalItemIds = new Set();
     const warningItemIds = new Set();
+    const infoItemIds = new Set(); // grey "Kontrollera" only
     Object.values(issueGroups).forEach(group => {
-      const idSet = group.severity === 'critical' ? criticalItemIds : warningItemIds;
+      const idSet = group.severity === 'critical' ? criticalItemIds : group.severity === 'info' ? infoItemIds : warningItemIds;
       group.items.forEach(item => idSet.add(item.itemId));
     });
-    // Items in both critical and warning groups count as critical only
+    // An item counts once, at its most severe tier.
     warningItemIds.forEach(id => { if (criticalItemIds.has(id)) warningItemIds.delete(id); });
+    infoItemIds.forEach(id => { if (criticalItemIds.has(id) || warningItemIds.has(id)) infoItemIds.delete(id); });
     const criticalCount = criticalItemIds.size;
     const warningCount = warningItemIds.size;
-    const allGood = criticalCount === 0 && warningCount === 0;
+    const infoCount = infoItemIds.size;
+    const allGood = criticalCount === 0 && warningCount === 0 && infoCount === 0;
+    const modifierFor = id => criticalItemIds.has(id) ? 'critical' : infoItemIds.has(id) ? 'info' : 'warning';
 
     // Helper to render a single issue row
     // Build the per-word ✓ chip row from an item's issues. Each flagged word
@@ -847,33 +894,51 @@
     // { spellWords, spellRow }. Shared by the main scan rows and the sticky
     // (published-with-errors) rows. The container-level click handler wires
     // all .ext-pubscan__spell-ok chips, so callers don't bind anything.
-    function buildSpellChips(issues, itemId) {
-      const spellWords = (issues || [])
-        .flatMap(i => (i && typeof i === 'object' && Array.isArray(i.spellWords)) ? i.spellWords : []);
+    // opts.expandCheck: show grey "Kontrollera" chips open (inside their own
+    // group). Items at ≥ PUB_SCAN_HIGH_VALUE_THRESHOLD always show them open;
+    // elsewhere they sit behind a "＋N att kontrollera" toggle.
+    function buildSpellChips(issues, itemId, opts = {}) {
+      const tagged = (issues || []).flatMap(i => (i && typeof i === 'object' && Array.isArray(i.spellWords))
+        ? i.spellWords.map(sw => ({ ...sw, tier: i.tier === 'check' ? 'check' : 'spelling' })) : []);
+      const spellWords = tagged;
       const seenWords = new Set();
-      const spellChips = spellWords.filter(sw => {
+      const unique = tagged.filter(sw => {
         const k = (sw.word || '').toLowerCase();
         if (!k || seenWords.has(k)) return false;
         seenWords.add(k); return true;
-      }).map(sw => {
+      });
+      const chipHTML = sw => {
+        const isCheck = sw.tier === 'check';
         const inner = `
           <span class="ext-pubscan__spell-word">${escapeHTML(sw.word)}</span>
-          <span class="ext-pubscan__spell-arrow">→</span>
-          <span class="ext-pubscan__spell-sugg">${escapeHTML(sw.correction || '')}</span>`;
-        // Curated-dictionary hits are real typos by construction — not
-        // learnable (same rule as the edit page's "Ignorera").
-        return sw.curated
-          ? `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--fixed" data-tooltip="Känd felstavning — rätta i föremålet">${inner}</span>`
-          : `<span class="ext-pubscan__spell-chip ext-pubscan__spell-ok" data-word="${escapeHTML(sw.word)}" data-confidence="${escapeHTML(sw.confidence || 'near-edit')}" data-item-id="${itemId}" data-tooltip="Rätt ord — lägg till i ordlistan" role="button" tabindex="0">${inner}
+          ${sw.correction ? `<span class="ext-pubscan__spell-arrow">→</span>
+          <span class="ext-pubscan__spell-sugg">${escapeHTML(sw.correction)}${isCheck ? '?' : ''}</span>` : ''}`;
+        // A missing space is not a word to learn.
+        if (sw.kind === 'formatting') {
+          return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--fixed" data-tooltip="Saknar mellanslag — rätta i föremålet">${inner}</span>`;
+        }
+        // Grey words train the dictionary — only trusted reviewers may confirm them.
+        if (isCheck && !trustedReviewer) {
+          return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-chip--check ext-pubscan__spell-chip--readonly" data-tooltip="Kontrollera ordet. Bara granskare kan godkänna (inställning i popupen).">${inner}</span>`;
+        }
+        return `<span class="ext-pubscan__spell-chip ext-pubscan__spell-ok${isCheck ? ' ext-pubscan__spell-chip--check' : ''}" data-word="${escapeHTML(sw.word)}" data-tier="${sw.tier}" data-confidence="${escapeHTML(sw.confidence || 'near-edit')}" data-item-id="${itemId}" data-tooltip="${isCheck ? 'Rätt ord — lär ordlistan' : 'Rätt ord — lägg till i ordlistan'}" role="button" tabindex="0">${inner}
           <span class="ext-pubscan__spell-check">✓</span></span>`;
-      }).join('');
-      const spellRow = spellChips
-        ? `<div class="ext-pubscan__spell-chips" data-spell-words="${escapeHTML(JSON.stringify(spellWords))}">${spellChips}</div>`
-        : '';
-      return { spellWords, spellChips, spellRow };
+      };
+      const redChips = unique.filter(sw => sw.tier !== 'check').map(chipHTML).join('');
+      const grey = unique.filter(sw => sw.tier === 'check');
+      const greyChips = grey.map(chipHTML).join('');
+      const showGrey = opts.expandCheck || (opts.estimate || 0) >= PUB_SCAN_HIGH_VALUE_THRESHOLD;
+      const redRow = redChips ? `<div class="ext-pubscan__spell-chips">${redChips}</div>` : '';
+      const greyRow = !greyChips ? '' : showGrey
+        ? `<div class="ext-pubscan__spell-chips ext-pubscan__spell-chips--check">${greyChips}</div>`
+        : `<div class="ext-pubscan__check-wrap">
+             <span class="ext-pubscan__check-toggle" role="button" tabindex="0">＋ ${grey.length} att kontrollera</span>
+             <div class="ext-pubscan__spell-chips ext-pubscan__spell-chips--check" hidden>${greyChips}</div>
+           </div>`;
+      return { spellWords, spellChips: redChips + greyChips, redChips, greyChips, spellRow: redRow + greyRow };
     }
 
-    function issueRowHTML(item, cssModifier, showIgnore = true) {
+    function issueRowHTML(item, cssModifier, showIgnore = true, opts = {}) {
       const showHref = item.showUrl || (item.editUrl ? item.editUrl.replace(/\/edit$/, '') : '');
       // Separate spelling errors (per-word actionable) from other issues (text only).
       const nonSpellLabels = item.issues
@@ -881,7 +946,7 @@
         .map(i => typeof i === 'string' ? i : i.text)
         .join(' + ');
 
-      const { spellChips, spellRow } = buildSpellChips(item.issues, item.itemId);
+      const { redChips, greyChips, spellRow } = buildSpellChips(item.issues, item.itemId, { ...opts, estimate: item.estimate });
 
       const ignoreBtn = showIgnore
         ? `<span class="ext-pubscan__ignore-btn" role="button" tabindex="0" aria-label="Ignorera föremålet" data-item-id="${item.itemId}" title="Ignorera hela föremålet (lär inget)">✕</span>`
@@ -889,8 +954,8 @@
       const estimateLabel = item.estimate >= PUB_SCAN_HIGH_VALUE_THRESHOLD
         ? `<span class="ext-pubscan__estimate">💎 ${formatSEK(item.estimate)} SEK</span>`
         : (item.estimate > 0 ? `<span class="ext-pubscan__estimate">${formatSEK(item.estimate)} SEK</span>` : '');
-      // The non-spell label, or a generic "Stavfel" header when only spelling issues exist.
-      const headerText = nonSpellLabels || (spellChips ? 'Stavfel' : '');
+      // The non-spell label, or a generic tier header when only spelling issues exist.
+      const headerText = nonSpellLabels || (redChips ? 'Stavfel' : (greyChips ? PUB_SCAN_CHECK_GROUP : ''));
       return `
         <div class="ext-pubscan__issue-row" data-item-id="${item.itemId}">
           <a class="ext-pubscan__issue ext-pubscan__issue--${cssModifier}" href="${escapeHTML(showHref)}">
@@ -928,7 +993,7 @@
         <div class="ext-pubscan__ignored-items" style="display: none;">
           ${[...ignoredCritical, ...ignoredWarnings].map(item => {
             const isCrit = ignoredCritical.includes(item);
-            return issueRowHTML(item, isCrit ? 'critical' : 'warning', false);
+            return issueRowHTML(item, isCrit ? 'critical' : (item.severity === 'info' ? 'info' : 'warning'), false);
           }).join('')}
         </div>
       </div>
@@ -941,15 +1006,14 @@
       // Build group rows — each is a clickable filter
       const groupEntries = Object.entries(issueGroups);
       // Sort: critical groups first, then warning groups
-      groupEntries.sort((a, b) => {
-        if (a[1].severity === b[1].severity) return 0;
-        return a[1].severity === 'critical' ? -1 : 1;
-      });
+      const rank = { critical: 0, warning: 1, info: 2 };
+      groupEntries.sort((a, b) => (rank[a[1].severity] ?? 1) - (rank[b[1].severity] ?? 1));
 
       // Build each group: header row + inline items (hidden by default)
       const groupsHTML = groupEntries.map(([issue, group], idx) => {
-        const dot = group.severity === 'critical' ? '🔴' : '🟡';
-        const cssModifier = group.severity === 'critical' ? 'critical' : 'warning';
+        const dot = group.severity === 'critical' ? '🔴' : group.severity === 'info' ? '⚪' : '🟡';
+        const cssModifier = group.severity === 'critical' ? 'critical' : group.severity === 'info' ? 'info' : 'warning';
+        const rowOpts = { expandCheck: issue === PUB_SCAN_CHECK_GROUP };
         return `
           <div class="ext-pubscan__filter-group">
             <div class="ext-pubscan__filter-row" data-group-idx="${idx}">
@@ -959,7 +1023,7 @@
               <span class="ext-pubscan__filter-arrow">▼</span>
             </div>
             <div class="ext-pubscan__filter-items" data-group-items="${idx}" style="display: none;">
-              ${group.items.map(item => issueRowHTML(item, cssModifier)).join('')}
+              ${group.items.map(item => issueRowHTML(item, cssModifier, true, rowOpts)).join('')}
             </div>
           </div>
         `;
@@ -975,10 +1039,7 @@
             <span class="ext-pubscan__filter-arrow">▼</span>
           </div>
           <div class="ext-pubscan__filter-items" data-group-items="all" style="display: none;">
-            ${allItemsWithIssues.map(item => {
-              const isCritical = criticalItemIds.has(item.itemId);
-              return issueRowHTML(item, isCritical ? 'critical' : 'warning');
-            }).join('')}
+            ${allItemsWithIssues.map(item => issueRowHTML(item, modifierFor(item.itemId))).join('')}
           </div>
         </div>
       `;
@@ -995,10 +1056,7 @@
               <span class="ext-pubscan__filter-arrow">▼</span>
             </div>
             <div class="ext-pubscan__filter-items" data-group-items="highvalue" style="display: none;">
-              ${sorted.map(item => {
-                const isCritical = criticalItemIds.has(item.itemId);
-                return issueRowHTML(item, isCritical ? 'critical' : 'warning');
-              }).join('')}
+              ${sorted.map(item => issueRowHTML(item, modifierFor(item.itemId))).join('')}
             </div>
           </div>
         `;
@@ -1008,6 +1066,7 @@
         <div class="ext-pubscan__summary">
           ${criticalCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--critical">🔴 ${criticalCount} kritiska</span>` : ''}
           ${warningCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--warning">🟡 ${warningCount} varningar</span>` : ''}
+          ${infoCount > 0 ? `<span class="ext-pubscan__stat ext-pubscan__stat--info">⚪ ${infoCount} att kontrollera</span>` : ''}
           <span class="ext-pubscan__stat ext-pubscan__stat--passed">✅ ${passedCount} OK</span>
           ${kwNote}
           ${hvNote}
@@ -1106,6 +1165,7 @@
         <div class="ext-pubscan__body">
           ${bodyHTML}
           ${stickyHTML}
+          ${tierStatsHTML(tierStats)}
         </div>
       </div>
     `;
@@ -1176,6 +1236,19 @@
     });
     if (ignoredWasOpen) ignoredToggle?.click();
 
+    // Wire up "＋N att kontrollera" toggles (grey chips collapsed below the high-value line).
+    container.querySelectorAll('.ext-pubscan__check-toggle').forEach(t => {
+      const toggle = (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const chips = t.parentElement?.querySelector('.ext-pubscan__spell-chips--check');
+        if (!chips) return;
+        chips.hidden = !chips.hidden;
+        t.textContent = chips.hidden ? t.textContent.replace('－', '＋') : t.textContent.replace('＋', '－');
+      };
+      t.addEventListener('click', toggle);
+      t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') toggle(e); });
+    });
+
     // Wire up per-word ✓ chips — confirm one word as correct → shared whitelist.
     // Only that word is whitelisted; other flags on the same item are untouched.
     const spellOkBtns = container.querySelectorAll('.ext-pubscan__spell-ok');
@@ -1186,7 +1259,20 @@
         const word = btn.dataset.word;
         if (!word || btn.dataset.done) return;
         btn.dataset.done = '1'; // guard against double-fire (click + keydown)
-        const confidence = btn.dataset.confidence || 'near-edit';
+        const tier = btn.dataset.tier === 'check' ? 'check' : 'spelling';
+        // A grey word is only clickable for trusted reviewers, so their ✓ is a
+        // decision, not a vote: promote it at once (it then trains the dictionary).
+        const confidence = tier === 'check' ? 'different-word' : (btn.dataset.confidence || 'near-edit');
+        // Weekly accuracy: a ✓ is a false alarm for this tier.
+        try {
+          const stored = await new Promise(resolve => chrome.storage.local.get(PUB_SCAN_TIER_STATS_KEY, r => resolve(r[PUB_SCAN_TIER_STATS_KEY])));
+          const stats = { open: stored?.open || {}, weeks: stored?.weeks || {} };
+          const wk = pubScanIsoWeek();
+          stats.weeks[wk] = stats.weeks[wk] || { spelling: { flagged: 0, fixed: 0, confirmed: 0 }, check: { flagged: 0, fixed: 0, confirmed: 0 } };
+          stats.weeks[wk][tier].confirmed++;
+          delete stats.open[`${btn.dataset.itemId}|${word.toLowerCase()}`];
+          await new Promise(resolve => chrome.storage.local.set({ [PUB_SCAN_TIER_STATS_KEY]: stats }, resolve));
+        } catch (e) { /* stats are best-effort */ }
 
         // Optimistic UI: drop this chip from the current view immediately.
         const chip = btn.closest('.ext-pubscan__spell-chip');

@@ -1586,3 +1586,87 @@ h2:hover > .ext-datainsikter-toggle {
 .ext-wl-act--promote:hover:not(:disabled) { background: var(--aet-green); color: #fff; }
 .ext-wl-act--reject { background: var(--aet-red-light); color: var(--aet-red-dark); border-color: #f1aeb5; }
 .ext-wl-act--reject:hover:not(:disabled) { background: var(--aet-red-dark); color: #fff; }
+
+/* ─── Two-tier spellcheck: grey "Kontrollera" (consensus dictionary, BUILD-SPEC §5) ─── */
+.ext-pubscan__issue--info .ext-pubscan__issue-text {
+  color: var(--aet-text-secondary);
+}
+
+/* Grey chip: an unknown word to look at, not a confident error. */
+.ext-pubscan__spell-chip--check {
+  background: var(--aet-bg-soft);
+  border-color: var(--aet-border);
+  color: var(--aet-text-secondary);
+}
+
+/* Read-only grey chip (this machine is not a trusted reviewer). */
+.ext-pubscan__spell-chip--readonly,
+.ext-pubscan__spell-chip--readonly:hover,
+.ext-pubscan__spell-chip--readonly:focus-visible {
+  cursor: default;
+  background: var(--aet-bg-soft);
+  border-color: var(--aet-border);
+  box-shadow: none;
+}
+
+.ext-pubscan__check-wrap {
+  width: 100%;
+  margin: 2px 0 2px 2px;
+}
+
+.ext-pubscan__check-toggle {
+  font-size: 11px;
+  color: var(--aet-text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ext-pubscan__check-toggle:hover,
+.ext-pubscan__check-toggle:focus-visible {
+  color: var(--aet-text);
+  outline: none;
+}
+
+/* Weekly accuracy per tier */
+.ext-pubscan__tierstats {
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--aet-text-secondary);
+}
+
+.ext-pubscan__tierstats summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.ext-pubscan__tierstats-table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+
+.ext-pubscan__tierstats-table th,
+.ext-pubscan__tierstats-table td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--aet-border);
+}
+
+.ext-pubscan__tierstats-table th {
+  font-weight: 600;
+  color: var(--aet-text-muted);
+}
+
+.ext-pubscan__tierstats-n {
+  color: var(--aet-text-muted);
+}
+
+.ext-pubscan__tierstats-note {
+  margin-top: 6px;
+  color: var(--aet-text-muted);
+}
+
+/* `hidden` must win over the chip row's display:flex. */
+.ext-pubscan__spell-chips[hidden] {
+  display: none;
+}
