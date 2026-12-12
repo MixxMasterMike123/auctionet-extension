@@ -1,6 +1,10 @@
-import { runBackgroundPublicationScan, recheckStickyErrors, recheckPublicationItem, PUB_SCAN_STICKY_KEY } from './publication-scanner-bg.js';
+import { runBackgroundPublicationScan, recheckStickyErrors, recheckPublicationItem, isPublicationScanRunning, PUB_SCAN_PROGRESS_KEY } from './publication-scanner-bg.js';
 
 // Background script startup
+
+// A scan cut off by a service-worker shutdown leaves its progress line behind
+// ("Kontrollerar 40 av 120…"), and the dashboard would show it forever.
+if (!isPublicationScanRunning()) chrome.storage.local.remove(PUB_SCAN_PROGRESS_KEY).catch(() => {});
 
 // One-time migration: move API key from sync to local storage (for security)
 (async () => {
@@ -104,15 +108,17 @@ async function runPublicationScanAndNotify({ skipCooldown = false, manual = fals
     lastScanTime = Date.now();
     const result = await runBackgroundPublicationScan();
     notifyDashboardTabs(result ? 'publication-scan-complete' : 'publication-scan-failed');
+    // "Kör nu" also rechecks the published-with-errors rows, not only the 20-min alarm.
+    if (manual && result) runStickyRecheckAndNotify({ manual: true });
   } catch (e) {
     console.error('[Background] Publication scan failed:', e);
     notifyDashboardTabs('publication-scan-failed');
   }
 }
 
-async function runStickyRecheckAndNotify() {
+async function runStickyRecheckAndNotify({ manual = false } = {}) {
   try {
-    if (!(await isPubScannerEnabled())) return;
+    if (!manual && !(await isPubScannerEnabled())) return;
     const result = await recheckStickyErrors();
     if (result) {
       notifyDashboardTabs('sticky-recheck-complete');
@@ -197,6 +203,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return false;
   } else if (request.type === 'recheck-publication-item') {
     // Dashboard: the reviewer came back from fixing one item — recheck just it.
+    // Reply: { success, item, fixed } for a queue item; { success: true,
+    // sticky: <entry> | null } for a published-with-errors row (null = fixed
+    // and removed from storage). See recheckPublicationItem.
     const itemId = Number(request.itemId);
     if (!Number.isInteger(itemId) || itemId <= 0) { sendResponse({ success: false }); return false; }
     recheckPublicationItem(itemId)
@@ -530,6 +539,11 @@ async function outletApiFetch(method, path, body = null) {
 // separate concern and is left untouched.
 //
 // `path` is a Worker route like '/cache?item_id=1&hash=abc' or '/ignored'.
+// The scan awaits these calls, so each has a timeout (the dictionary download
+// is several MB and gets longer). A timeout throws like any other failure.
+const SPELLCHECK_TIMEOUT_MS = 15000;
+const SPELLCHECK_DICT_TIMEOUT_MS = 60000;
+
 async function spellcheckFetch(method, path, body = null) {
   const { spellcheckWorkerUrl, spellcheckWorkerToken } =
     await chrome.storage.local.get(['spellcheckWorkerUrl', 'spellcheckWorkerToken']);
@@ -538,7 +552,10 @@ async function spellcheckFetch(method, path, body = null) {
   }
 
   const url = `${spellcheckWorkerUrl.replace(/\/$/, '')}${path}`;
-  const fetchOpts = { method, headers: { 'Content-Type': 'application/json' } };
+  const timeoutMs = String(path).startsWith('/dictionary') ? SPELLCHECK_DICT_TIMEOUT_MS : SPELLCHECK_TIMEOUT_MS;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  const fetchOpts = { method, headers: { 'Content-Type': 'application/json' }, signal: controller.signal };
   // Optional bearer token — required once the Worker's SPELLCHECK_API_TOKEN secret is set.
   if (spellcheckWorkerToken) {
     fetchOpts.headers.Authorization = `Bearer ${spellcheckWorkerToken}`;
@@ -547,15 +564,22 @@ async function spellcheckFetch(method, path, body = null) {
     fetchOpts.body = JSON.stringify(body);
   }
 
-  const response = await fetch(url, fetchOpts);
-  // 404 is a normal "cache miss" signal, not an error — return null.
-  if (response.status === 404) return null;
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Spellcheck backend HTTP ${response.status}: ${errorText}`);
+  try {
+    const response = await fetch(url, fetchOpts);
+    // 404 is a normal "cache miss" signal, not an error — return null.
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Spellcheck backend HTTP ${response.status}: ${errorText}`);
+    }
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error(`Spellcheck backend timeout (${timeoutMs / 1000}s)`);
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
 }
 
 // Expose for publication-scanner-bg.js (same service worker, no messaging needed)

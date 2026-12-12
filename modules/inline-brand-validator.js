@@ -4,6 +4,8 @@
 import { SwedishSpellChecker, COMMON_MISSPELLINGS } from './swedish-spellchecker.js';
 import { escapeHTML } from './core/html-escape.js';
 import { getSharedWhitelist, reportIgnoredWord } from './spellcheck-whitelist.js';
+import { checkPairs, tokenize, compoundList } from './consensus-spellcheck.js';
+import { matchCase, normalizeRules } from './pubscan-rules.js';
 import {
   SPELLCHECK_MODEL,
   SPELLCHECK_MAX_TOKENS,
@@ -13,6 +15,26 @@ import {
 } from './spellcheck-ai-prompt.js';
 
 const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
+// The curated särskrivning pairs, same step as Publiceringskontroll (checkPairs):
+// the list the scanner uses (stored as pubScanCompounds when it loads the
+// dictionary) if it is newer than the bundled one. Rebuilt only on a new version.
+let pairDict = null;
+function pairDictFor(stored) {
+  const list = compoundList(stored);
+  if (!pairDict || pairDict.version !== list.version) {
+    pairDict = { version: list.version, dict: { compounds: list.map, sv: new Map() } };
+  }
+  return pairDict.dict;
+}
+// The edit page's estimate (kr), or null when none is entered yet.
+function editPageEstimate() {
+  const el = document.querySelector('#item_current_auction_attributes_estimate');
+  const n = parseFloat(String(el?.value ?? '').replace(/\s/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+// The ignore/whitelist key of an issue: a pair's collapsed lowercase form
+// ("vit guld"), whatever spaces it was written with; otherwise the word.
+const ignoreKeyOf = issue => issue.ignoreKey || (issue.originalBrand || '').toLowerCase();
 
 export class InlineBrandValidator {
   constructor(brandValidationManager = null) {
@@ -192,6 +214,11 @@ export class InlineBrandValidator {
       const abbrErrors = this.checkCommonMisspellings(text);
       allIssues.push(...abbrErrors);
 
+      // Särskrivning ("vit guld" → vitguld) and a missing hyphen ("vit och rödguld").
+      // Approved pairs are passed in, so an approved "vit och röd guld" also
+      // approves its inner "röd guld" (as in Publiceringskontroll).
+      allIssues.push(...await this.checkSplitCompounds(text, { has: w => sharedWhitelist.has(w) || this.ignoredTerms.has(w) }));
+
       // Mark type for fuzzy/AI issues that don't have one
       allIssues.forEach(issue => {
         if (!issue.type) issue.type = 'brand';
@@ -203,21 +230,22 @@ export class InlineBrandValidator {
 
       // Filter out ignored terms and false positives
       const filteredIssues = deduped.filter(issue => {
-        if (this.ignoredTerms.has(issue.originalBrand.toLowerCase())) {
+        const key = ignoreKeyOf(issue);
+        if (this.ignoredTerms.has(key)) {
           return false;
         }
 
         // Shared learned whitelist (Cloudflare D1): words employees have
         // dismissed as correct never flag again — for anyone, from any source
         // (AI, dictionary, brand fuzzy-match, abbreviations).
-        if (sharedWhitelist.has(issue.originalBrand.toLowerCase())) {
+        if (sharedWhitelist.has(key)) {
           return false;
         }
 
         // Same static guards as the publication scanner, so both surfaces
         // give the same verdict: known-valid words never flag, and a
         // triple-letter "correction" (glassservis) is always bogus.
-        if (SAFE_WORDS.has(issue.originalBrand.toLowerCase())) return false;
+        if (SAFE_WORDS.has(key)) return false;
         if (/(.)\1\1/.test((issue.suggestedBrand || '').toLowerCase())) return false;
 
         // Only apply proper-name filtering to dictionary/brand results, NOT AI spellcheck results.
@@ -239,7 +267,7 @@ export class InlineBrandValidator {
         const artistField = document.querySelector('#item_artist_name_sv');
         if (artistField && artistField.value) {
           const artistName = artistField.value.toLowerCase();
-          if (artistName.includes(issue.originalBrand.toLowerCase())) {
+          if (artistName.includes(key)) {
             return false;
           }
         }
@@ -321,6 +349,37 @@ export class InlineBrandValidator {
     return [];
   }
 
+  // Särskrivning: the same pair step as Publiceringskontroll, so both surfaces
+  // agree. Follows the shared switch (GET /config, cached by the dashboard card
+  // as pubScanRules): off, or on from an estimate — this item's estimate when
+  // one is entered, else on. If the cache cannot be read the rule stays on.
+  // `originalBrand` is the exact text in the field (two spaces, a tab or a
+  // no-break space included), so "Rätta" finds and replaces it; `ignoreKey`
+  // is the collapsed pair used for "Rätt ord ✓" and the whitelist.
+  async checkSplitCompounds(text, whitelist = new Set()) {
+    let st = {};
+    try {
+      st = await chrome.storage.local.get(['pubScanRules', 'pubScanCompounds']);
+    } catch (e) { /* storage unavailable: rule on, bundled pair list */ }
+    const from = normalizeRules(st.pubScanRules).split_compound;
+    if (from === false) return [];
+    const est = editPageEstimate();
+    if (from > 0 && est !== null && est < from) return [];
+    return checkPairs(text, tokenize(text), pairDictFor(st.pubScanCompounds), { whitelist }).flags.map(f => {
+      const found = text.slice(f.start, f.end);
+      return {
+        originalBrand: found,
+        suggestedBrand: matchCase(found, f.correction),
+        ignoreKey: f.word,
+        confidence: 0.95,
+        category: 'spelling',
+        source: 'split_compound',
+        type: 'spelling',
+        displayCategory: f.rule === 'compound_hyphen' ? 'bindestreck saknas' : 'särskrivning',
+      };
+    });
+  }
+
   // Check for common misspellings including abbreviations with periods
   checkCommonMisspellings(text) {
     const misspellingMap = COMMON_MISSPELLINGS;
@@ -352,13 +411,16 @@ export class InlineBrandValidator {
     return issues;
   }
 
-  // Remove duplicate issues (prefer higher confidence)
+  // Remove duplicate issues (prefer higher confidence). Spaces are collapsed in
+  // the key, so the AI's "vit guld" and the pair step's "vit  guld" are one
+  // issue; on a tie the pair step wins, as it holds the exact field text.
   deduplicateIssues(issues) {
     const seen = new Map();
     for (const issue of issues) {
-      const key = issue.originalBrand.toLowerCase();
+      const key = ignoreKeyOf(issue).replace(/\s+/g, ' ');
       const existing = seen.get(key);
-      if (!existing || (issue.confidence || 0) > (existing.confidence || 0)) {
+      const c = issue.confidence || 0, e = existing ? existing.confidence || 0 : 0;
+      if (!existing || c > e || (c === e && issue.source === 'split_compound')) {
         seen.set(key, issue);
       }
     }
@@ -581,10 +643,12 @@ Om korrekt: {"corrected":null}`;
       // Curated-map hits are real typos by construction: dismissing one must
       // not disable the rule globally, so it is only hidden for this session.
       // Everything else is "ignore = learn" (single tokens only — the shared
-      // whitelist is per-word), labelled like the dashboard's ✓ chip.
+      // whitelist is per-word), labelled like the dashboard's ✓ chip. A
+      // särskrivning pair is the exception: it is learned as the pair
+      // ("vit guld"), never as its single words.
       const curated = issue.source === 'common_misspellings' ||
                       issue.source === 'swedish_dictionary';
-      const learnable = !curated && !/\s/.test(issue.originalBrand.trim());
+      const learnable = !curated && (issue.source === 'split_compound' || !/\s/.test(issue.originalBrand.trim()));
 
       notification.innerHTML = `
         <span class="brand-notif-text">
@@ -609,11 +673,12 @@ Om korrekt: {"corrected":null}`;
         e.preventDefault();
         e.stopPropagation();
         // Add to session ignore list so it doesn't come back
-        this.ignoredTerms.add(issue.originalBrand.toLowerCase());
+        this.ignoredTerms.add(ignoreKeyOf(issue));
         // Ignore = learn: feed the shared whitelist so the word stops
         // flagging everywhere once promoted (fire-and-forget).
         if (learnable) {
-          reportIgnoredWord(issue.originalBrand, issue.suggestedBrand);
+          const pair = issue.source === 'split_compound';
+          reportIgnoredWord(pair ? ignoreKeyOf(issue) : issue.originalBrand, issue.suggestedBrand, { pair });
         }
         notification.style.opacity = '0';
         notification.style.transition = 'opacity 0.2s ease';
@@ -726,14 +791,15 @@ Om korrekt: {"corrected":null}`;
   applyCorrection(field, original, suggested) {
     const currentValue = field.value;
 
-    // Build regex — handle words with periods (abbreviations like "respt.")
+    // Build regex — handle words with periods (abbreviations like "respt.").
+    // Word edges are Unicode-aware: \b only knows ASCII letters, so a word
+    // starting or ending in å/ä/ö/é never matched. Combining marks count as
+    // part of the word (decomposed "rosé"). `original` is the exact field
+    // text, so a pair written with two spaces or a no-break space still matches.
     const escaped = this.escapeRegex(original);
     const hasPeriod = original.endsWith('.');
-    // Use word boundary at start, but for period-ending words match the period directly
-    const regex = hasPeriod
-      ? new RegExp(`\\b${escaped}`, 'gi')
-      : new RegExp(`\\b${escaped}\\b`, 'gi');
-    const correctedValue = currentValue.replace(regex, suggested);
+    const regex = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escaped}${hasPeriod ? '' : '(?![\\p{L}\\p{N}\\p{M}])'}`, 'giu');
+    const correctedValue = currentValue.replace(regex, () => suggested); // literal: no $-patterns
     
     field.value = correctedValue;
     

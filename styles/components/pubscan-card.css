@@ -16,6 +16,9 @@
 }
 
 .ext-pk *, .ext-pk *::before, .ext-pk *::after { box-sizing: border-box; }
+/* Host reset (0,1,1). It beats any single-class rule, so a rule below that sets
+   a margin or padding on a p, h2, ol or ul is written as ".ext-pk .x". Not
+   :where(): then the host page's own "p { margin }" would win. */
 .ext-pk p, .ext-pk h2, .ext-pk ol, .ext-pk ul { margin: 0; padding: 0; }
 
 .ext-pk__num { font-variant-numeric: tabular-nums; }
@@ -41,10 +44,11 @@
 
 .ext-pk__title { font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--aet-text); }
 
-.ext-pk__meta {
+.ext-pk .ext-pk__meta {
   display: flex; align-items: center; gap: 6px;
   margin-top: 3px; font-size: 12px; color: var(--aet-text-muted);
 }
+.ext-pk__spinner[hidden] { display: none; }
 
 .ext-pk__readiness { display: grid; gap: 5px; }
 
@@ -89,19 +93,20 @@
   outline: 2px solid var(--aet-blue);
   outline-offset: 2px;
 }
-.ext-pk-btn[disabled] { opacity: 0.55; cursor: default; }
+.ext-pk-btn[disabled],
+.ext-pk-btn[aria-disabled="true"] { opacity: 0.55; cursor: default; }
 
 .ext-pk-btn--primary { background: var(--aet-blue); color: #fff; }
 .ext-pk-btn--primary:hover { background: var(--aet-blue-dark); color: #fff; text-decoration: none; }
 
 .ext-pk-btn--secondary { background: var(--aet-bg); border-color: var(--aet-blue-border); color: var(--aet-blue-dark); }
-.ext-pk-btn--secondary:hover:not([disabled]) { background: var(--aet-blue-tint); text-decoration: none; }
+.ext-pk-btn--secondary:hover:not([disabled]):not([aria-disabled="true"]) { background: var(--aet-blue-tint); text-decoration: none; }
 
 .ext-pk-btn--plain { background: var(--aet-bg); border-color: var(--aet-border-strong); color: var(--aet-text); font-weight: 500; }
 .ext-pk-btn--plain:hover { background: var(--aet-bg-hover); }
 
 .ext-pk-btn--ghost { background: var(--aet-bg); border-color: var(--aet-border); color: var(--aet-text-secondary); font-weight: 500; }
-.ext-pk-btn--ghost:hover:not([disabled]) { background: var(--aet-bg-hover); color: var(--aet-text); }
+.ext-pk-btn--ghost:hover:not([disabled]):not([aria-disabled="true"]) { background: var(--aet-bg-hover); color: var(--aet-text); }
 
 .ext-pk-btn--quiet { background: transparent; color: var(--aet-text-secondary); font-weight: 500; padding: 5px 8px; }
 .ext-pk-btn--quiet:hover { background: var(--aet-bg-hover); color: var(--aet-text); }
@@ -147,6 +152,10 @@
 .ext-pk-sec__hint { margin-left: auto; font-weight: 400; color: var(--aet-text-muted); }
 .ext-pk-greysec .ext-pk__list .ext-pk-row:last-child { border-bottom: 0; }
 .ext-pk-row--grey .ext-pk-row__title { font-weight: 500; }
+
+/* The panel takes focus only when the control that had it is gone. */
+.ext-pk__panel:focus { outline: none; }
+.ext-pk__panel:focus-visible { outline: 2px solid var(--aet-blue); outline-offset: -2px; }
 
 /* ── Rows ───────────────────────────────────────────────────────────── */
 .ext-pk__list { list-style: none; }
@@ -236,7 +245,7 @@
 .ext-pk-skipped .ext-pk-icon { width: 14px; height: 14px; color: var(--aet-text-muted); }
 .ext-pk-skipped .ext-pk-btn { min-height: 24px; padding: 2px 8px; font-size: 12px; }
 
-.ext-pk-word__ctx { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--aet-text-secondary); }
+.ext-pk .ext-pk-word__ctx { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--aet-text-secondary); }
 .ext-pk-word__ctx mark {
   padding: 0 2px; border-radius: 2px;
   background: var(--aet-amber-light); color: var(--aet-text); font-weight: 600;
@@ -245,7 +254,13 @@
 .ext-pk-word--grey .ext-pk-word__ctx mark { text-decoration-color: var(--aet-text-muted); }
 
 .ext-pk-word__actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ext-pk-word__confirm { margin-top: 8px; font-size: 13px; color: var(--aet-text); }
+.ext-pk .ext-pk-word__confirm { margin-top: 8px; font-size: 13px; color: var(--aet-text); }
+/* "Kunde inte spara – försök igen." after "Ordet är rätt" */
+.ext-pk .ext-pk-word__note {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--aet-red-text);
+}
+.ext-pk-word__note .ext-pk-icon { width: 14px; height: 14px; }
 
 .ext-pk-check { margin: 6px 0 0 var(--pk-indent); }
 .ext-pk-check .ext-pk-word { margin-left: 0; }
@@ -276,7 +291,7 @@
 }
 .ext-pk__note .ext-pk-icon { flex: none; width: 14px; height: 14px; color: var(--aet-text-muted); }
 
-.ext-pk-tips { list-style: none; margin: 6px 0 0 var(--pk-indent); display: grid; gap: 4px; }
+.ext-pk .ext-pk-tips { list-style: none; margin: 6px 0 0 var(--pk-indent); display: grid; gap: 4px; }
 .ext-pk-tips li { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--aet-text-secondary); }
 .ext-pk-tips .ext-pk-icon { width: 14px; height: 14px; color: var(--aet-text-muted); }
 
@@ -312,10 +327,13 @@
   font-size: 12px; font-weight: 600; color: var(--aet-text-secondary);
 }
 .ext-pk-stats summary::-webkit-details-marker { display: none; }
-.ext-pk-stats__table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 12px; }
+/* Wide tables scroll inside the card on a phone instead of pushing it wider. */
+.ext-pk-stats__scroll { margin-top: 8px; overflow-x: auto; }
+.ext-pk-stats__table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ext-pk-stats__table th, .ext-pk-stats__table td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--aet-border); }
 .ext-pk-stats__table thead th { color: var(--aet-text-muted); font-weight: 600; }
 .ext-pk-stats__table tbody th { font-weight: 600; color: var(--aet-text-secondary); }
+.ext-pk-stats__table tfoot th, .ext-pk-stats__table tfoot td { border-bottom: 0; border-top: 1px solid var(--aet-border-strong); font-weight: 600; color: var(--aet-text); }
 .ext-pk-stats__n { color: var(--aet-text-muted); }
 .ext-pk .ext-pk-stats__level { margin: 8px 0 0; font-size: 12px; line-height: 1.5; color: var(--aet-text-secondary); max-width: 75ch; }
 .ext-pk-stats__h { margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--aet-text); }
@@ -324,7 +342,7 @@
 .ext-pk-disclosure--tips { font-weight: 500; color: var(--aet-text-muted); }
 .ext-pk-disclosure--tips .ext-pk-icon { width: 14px; height: 14px; }
 .ext-pk-stats__warn { color: var(--aet-red-text); font-weight: 600; }
-.ext-pk-stats__note { margin-top: 8px; font-size: 12px; color: var(--aet-text-muted); max-width: 75ch; }
+.ext-pk .ext-pk-stats__note { margin-top: 8px; font-size: 12px; color: var(--aet-text-muted); max-width: 75ch; }
 
 /* ── Popover: ignore menu, photo checklist (top layer, never clipped) ── */
 .ext-pk-pop {
@@ -336,7 +354,12 @@
   box-shadow: 0 8px 24px rgba(33, 37, 41, 0.14), 0 2px 6px rgba(33, 37, 41, 0.08);
   font-size: 13px; line-height: 1.4;
 }
+.ext-pk-pop *, .ext-pk-pop *::before, .ext-pk-pop *::after { box-sizing: border-box; }
+/* Same trap as the card: this reset (0,1,1) beats single-class rules, so
+   spacing on a p or ul in the popover is written as ".ext-pk-pop .x". */
+.ext-pk-pop p, .ext-pk-pop ul { margin: 0; padding: 0; }
 .ext-pk-pop .ext-pk-icon { color: var(--aet-text-muted); }
+.ext-pk-pop [role="dialog"]:focus { outline: none; }
 
 .ext-pk-menu { display: grid; gap: 2px; }
 .ext-pk-menu button {
@@ -351,8 +374,8 @@
 
 .ext-pk-photo { padding: 6px 8px 8px; }
 .ext-pk-photo__title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
-.ext-pk-photo__lead { margin: 6px 0 4px; font-size: 12px; color: var(--aet-text-muted); }
-.ext-pk-photo ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ext-pk-pop .ext-pk-photo__lead { margin: 6px 0 4px; font-size: 12px; color: var(--aet-text-muted); }
+.ext-pk-pop .ext-pk-photo ul { list-style: none; display: grid; gap: 4px; }
 .ext-pk-photo li { display: flex; align-items: center; gap: 6px; }
 .ext-pk-photo li .ext-pk-icon { width: 14px; height: 14px; color: var(--aet-green); }
 

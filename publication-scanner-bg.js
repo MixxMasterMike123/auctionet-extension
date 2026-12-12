@@ -8,7 +8,7 @@
  */
 
 import { classifyFlag } from './modules/spellcheck-confidence.js';
-import { buildDictionary, checkText } from './modules/consensus-spellcheck.js';
+import { buildDictionary, checkText, CHECK_VERSION } from './modules/consensus-spellcheck.js';
 import { evaluateItem, spellIssue, resolvedIssues, isPhotoIssue, measureTags } from './modules/pubscan-rules.js';
 // Static import — dynamic import() is disallowed in ServiceWorkerGlobalScope,
 // and this module-type service worker supports static imports fine.
@@ -85,6 +85,9 @@ const CONSENSUS_REMOTE_KEY = 'consensusDictRemote';     // { version, data }
 const CONSENSUS_CHECKED_KEY = 'consensusDictCheckedAt'; // ms timestamp
 const CONSENSUS_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
 const CONSENSUS_MIN_SV_WORDS = 10000; // refuse a suspiciously small download
+// The särskrivning pair list in use ({ version, pairs }), for the edit page's
+// inline checker, which cannot load the whole dictionary.
+const PUB_SCAN_COMPOUNDS_KEY = 'pubScanCompounds';
 
 const looksValid = d => d && typeof d.version === 'number' && d.sv && typeof d.sv === 'object' &&
   Object.keys(d.sv).length >= CONSENSUS_MIN_SV_WORDS;
@@ -93,12 +96,23 @@ async function loadConsensusDict() {
   if (consensusDict || consensusDictFailed) return consensusDict;
   try {
     const resp = await fetch(chrome.runtime.getURL(CONSENSUS_DICT_PATH));
-    let json = await resp.json();
+    const bundled = await resp.json();
+    let remote = null;
     try {
-      const remote = (await chrome.storage.local.get(CONSENSUS_REMOTE_KEY))[CONSENSUS_REMOTE_KEY];
-      if (looksValid(remote?.data) && remote.data.version > (json.version || 0)) json = remote.data;
+      remote = (await chrome.storage.local.get(CONSENSUS_REMOTE_KEY))[CONSENSUS_REMOTE_KEY];
     } catch (e) { /* no stored download — bundled file */ }
-    consensusDict = buildDictionary(json);
+    if (looksValid(remote?.data) && remote.data.version > (bundled.version || 0)) {
+      // A download that passed looksValid can still be malformed inside. It must
+      // not turn the consensus chain off for good: drop it, use the bundled file.
+      try {
+        consensusDict = buildDictionary(remote.data);
+      } catch (e) {
+        console.warn(`[PubScanBG] Stored dictionary v${remote.data.version} is malformed — removed, using the bundled one:`, e.message);
+        await chrome.storage.local.remove(CONSENSUS_REMOTE_KEY).catch(() => {});
+      }
+    }
+    if (!consensusDict) consensusDict = buildDictionary(bundled);
+    await storeCompounds(consensusDict);
   } catch (e) {
     consensusDictFailed = true;
     console.warn('[PubScanBG] Consensus dictionary failed to load — using legacy spellcheck:', e.message);
@@ -106,25 +120,48 @@ async function loadConsensusDict() {
   return consensusDict;
 }
 
+// Hand the pair list in use to the edit page (written only when it changes).
+async function storeCompounds(d) {
+  try {
+    const cur = (await chrome.storage.local.get(PUB_SCAN_COMPOUNDS_KEY))[PUB_SCAN_COMPOUNDS_KEY];
+    if (cur && cur.version === d.compoundsVersion) return;
+    await chrome.storage.local.set({ [PUB_SCAN_COMPOUNDS_KEY]: { version: d.compoundsVersion, pairs: Object.fromEntries(d.compounds) } });
+  } catch (e) { /* the edit page falls back to the bundled list */ }
+}
+
 // At most every 12 h: ask the Worker for its latest version and download it if
 // newer. Any failure keeps the current dictionary (never "no dictionary").
+// The check time is written only once the check has done its job (nothing
+// newer, or the new version stored); a timeout or network error retries on the
+// next scan instead of waiting 12 h. A download that cannot be used also waits
+// 12 h: fetching the same broken file every scan would not fix it.
 async function refreshConsensusDict() {
   const scFetch = globalThis.__spellcheckFetch;
   if (!scFetch) return;
+  const markChecked = () => chrome.storage.local.set({ [CONSENSUS_CHECKED_KEY]: Date.now() });
   try {
     const stored = await chrome.storage.local.get(CONSENSUS_CHECKED_KEY);
     if (Date.now() - (stored[CONSENSUS_CHECKED_KEY] || 0) < CONSENSUS_CHECK_INTERVAL_MS) return;
-    await chrome.storage.local.set({ [CONSENSUS_CHECKED_KEY]: Date.now() });
     const current = (await loadConsensusDict())?.version || 0;
     const latest = await scFetch('GET', '/dictionary/version');
-    if (!latest || !(latest.version > current)) return;
+    if (!latest) return; // no answer: try again next scan
+    if (!(latest.version > current)) { await markChecked(); return; }
     const data = await scFetch('GET', '/dictionary');
-    if (!looksValid(data) || data.version !== latest.version) {
+    if (!data) return;
+    let built = null;
+    if (looksValid(data) && data.version === latest.version) {
+      try { built = buildDictionary(data); } catch (e) { console.warn('[PubScanBG] Downloaded dictionary is malformed:', e.message); }
+    }
+    if (!built) {
       console.warn('[PubScanBG] Downloaded dictionary rejected (invalid or version mismatch)');
+      await markChecked();
       return;
     }
     await chrome.storage.local.set({ [CONSENSUS_REMOTE_KEY]: { version: data.version, data } });
-    consensusDict = null; // reload on next use
+    await markChecked();
+    consensusDict = built;
+    consensusDictFailed = false;
+    await storeCompounds(built);
     console.info(`[PubScanBG] Consensus dictionary updated v${current} → v${data.version}`);
   } catch (e) {
     console.warn('[PubScanBG] Dictionary update check failed:', e.message);
@@ -272,6 +309,10 @@ async function scanItemDeep(listItem, dictMap) {
       estimate: d.estimate, imageCount: d.imageCount, category: d.category,
       hasKeywords: editFields.keywords !== undefined ? editFields.keywords !== '' : null,
       issues: evaluateItem(d, spell.issues),
+      // Log-only särskrivning candidates (generic rule): measured, never shown.
+      splitPairs: spell.pairs || [],
+      // What the spelling verdict was made with (see spellFingerprint).
+      spellFp: spell.fp,
       scanned: true,
     });
     // A failed confirmer is never shown as "no spelling errors" (spec §4.4).
@@ -286,14 +327,23 @@ async function scanItemDeep(listItem, dictMap) {
   return record;
 }
 
-// Spelling for one item → { issues, ok }. Consensus chain first, legacy
-// pipeline if the dictionary is unavailable.
+// Spelling for one item → { issues, ok, pairs, fp }. Consensus chain first,
+// legacy pipeline if the dictionary is unavailable.
 async function spellcheckItem(fields, d, dictMap, itemId) {
   const consensus = await consensusSpellcheck(fields, d.artist, itemId, dictMap);
-  if (consensus) return { issues: consensus.flags.map(f => spellIssue(f, fields)), ok: consensus.ok };
+  if (consensus) return { issues: consensus.flags.map(f => spellIssue(f, fields)), ok: consensus.ok, pairs: consensus.pairs, fp: consensus.fp };
   const combined = fields.filter(Boolean).join(' ');
   const legacy = await legacySpellIssues(combined, { artist: d.artist }, dictMap, itemId);
-  return { issues: legacy.map(f => spellIssue(f, fields)), ok: true };
+  return { issues: legacy.flags.map(f => spellIssue(f, fields)), ok: legacy.ok, fp: spellFingerprint(null, dictMap) };
+}
+
+// Everything a spelling verdict depends on besides the text: the dictionary
+// and its pair list, the curated list and the code. When it differs between
+// two scans, a spelling issue that went away was not fixed by the cataloguer
+// (logResolved does not count it).
+function spellFingerprint(dict, dictMap) {
+  return [dict ? `d${dict.version}` : 'legacy', `c${dict ? dict.compoundsVersion : 0}`,
+    `s${PUB_SCAN_SPELL_VERSION}`, `k${CHECK_VERSION}`, `m${Object.keys(dictMap || {}).length}`].join('|');
 }
 
 // ─── Consensus spellcheck ───────────────────────────────────────────
@@ -312,23 +362,30 @@ async function consensusSpellcheck(fields, artist, itemId, dictMap) {
     .filter(Boolean)
     .join('\n');
   const conf = await getConfirmerWords(itemId, clean);
-  const ltRejects = new Set(conf.words.flatMap(w => String(w.word || '').toLowerCase().split(/\s+/)));
+  // NFC like the chain's token words (a decomposed "é" must still match).
+  const ltRejects = new Set(conf.words.flatMap(w => String(w.word || '').normalize('NFC').toLowerCase().split(/\s+/)));
   const whitelist = new Set([...(learnedWhitelist || []), ...(safeWordsSet || [])]);
+  const pairLog = [];
   const flags = checkText(clean, d, {
     artist: artist || '',
     whitelist,
     rejected: learnedRejected || new Set(),
     curated: new Map(Object.entries(dictMap || {})),
     ltRejects,
+    pairLog,
   });
-  return { flags, ok: conf.ok };
+  const pairs = [...new Map(pairLog.map(p => [p.pair, { pair: p.pair, candidate: p.candidate }])).values()].slice(0, 10);
+  return { flags, ok: conf.ok, pairs, fp: spellFingerprint(d, dictMap) };
 }
 
 // Confirmer words for a text: cached raw LanguageTool/Haiku findings.
 // A failed confirmer is never cached (next scan retries).
+// v2 (2026-12-12): LanguageTool words without a suggestion are kept too (they
+// were dropped before reaching the chain), so v1 entries are not reused.
+const CONFIRMER_CACHE_MODE = 'consensus-v2';
 async function getConfirmerWords(itemId, text) {
   if (itemId) {
-    const cached = await getCachedSpellcheck(itemId, text, 'consensus-v1');
+    const cached = await getCachedSpellcheck(itemId, text, CONFIRMER_CACHE_MODE);
     if (cached) return { words: cached, ok: true };
   }
   let result;
@@ -340,23 +397,29 @@ async function getConfirmerWords(itemId, text) {
     }
   }
   if (!result) {
-    const lt = await checkSpellingLanguageTool(text);
+    // Every word LanguageTool rejects, with or without a suggestion: the chain
+    // only asks "does the confirmer agree this word is wrong?".
+    const lt = await checkSpellingLanguageTool(text, { allRejected: true });
     result = { words: lt || [], ok: lt !== null };
   }
-  if (result.ok && itemId) await setCachedSpellcheck(itemId, text, result.words, 'consensus-v1');
+  if (result.ok && itemId) await setCachedSpellcheck(itemId, text, result.words, CONFIRMER_CACHE_MODE);
   return result;
 }
 
 // ─── Legacy spellcheck (fallback when the consensus dictionary is missing) ──
 
+// → { flags, ok }. `ok` is false when the checker failed: the result is then
+// not cached and the item shows "Stavningen kunde inte kontrolleras".
 async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
   let spellingErrors;
+  let ok = true;
   if (itemId) {
     const cached = await getCachedSpellcheck(itemId, combinedText);
     if (cached) {
       spellingErrors = cached;
     } else {
       const { errors, cacheable } = await runSpellcheck(combinedText);
+      ok = cacheable;
       spellingErrors = errors;
       // Merge with dictionary results for auction-specific terms the checker might miss
       const dictErrors = checkSpellingDict(combinedText, dictMap);
@@ -368,7 +431,9 @@ async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
       if (cacheable) await setCachedSpellcheck(itemId, combinedText, spellingErrors);
     }
   } else {
-    spellingErrors = (await runSpellcheck(combinedText)).errors;
+    const { errors, cacheable } = await runSpellcheck(combinedText);
+    ok = cacheable;
+    spellingErrors = errors;
     const dictErrors = checkSpellingDict(combinedText, dictMap);
     const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
     for (const de of dictErrors) {
@@ -380,7 +445,7 @@ async function legacySpellIssues(combinedText, editData, dictMap, itemId) {
   // cached must still be suppressed. So filter here on every path, cache or not.
   spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editData.artist);
   // Shape matches consensus flags so spellIssue() renders both alike.
-  return spellingErrors.map(e => ({ word: e.word, correction: e.correction, kind: 'spelling', curated: isCuratedFlag(e.word, dictMap) }));
+  return { flags: spellingErrors.map(e => ({ word: e.word, correction: e.correction, kind: 'spelling', curated: isCuratedFlag(e.word, dictMap) })), ok };
 }
 
 // ─── Spellcheck cache ───────────────────────────────────────────────
@@ -406,8 +471,17 @@ async function loadSpellCache() {
   return spellCache;
 }
 
+// Entries carry `at` (last written or read); only the most recent are kept,
+// so items long gone from the queue do not pile up in storage.
+const SPELL_CACHE_KEEP = 3000;
 async function saveSpellCache() {
   if (!spellCache) return;
+  const ids = Object.keys(spellCache);
+  if (ids.length > SPELL_CACHE_KEEP) {
+    ids.sort((a, b) => (spellCache[a].at || 0) - (spellCache[b].at || 0))
+      .slice(0, ids.length - SPELL_CACHE_KEEP)
+      .forEach(id => delete spellCache[id]);
+  }
   await chrome.storage.local.set({ [PUB_SCAN_SPELL_CACHE_KEY]: spellCache });
 }
 
@@ -424,13 +498,13 @@ async function getCachedSpellcheck(itemId, text, mode = 'legacy') {
   // L1: Local chrome.storage cache (instant, per-browser)
   const cache = await loadSpellCache();
   const entry = cache[itemId];
-  if (entry && entry.hash === hash) return entry.results;
+  if (entry && entry.hash === hash) { entry.at = Date.now(); return entry.results; }
 
   // L2: Cloudflare Worker shared cache (shared across all users)
   const sharedResults = await getSharedCachedSpellcheck(itemId, hash);
   if (sharedResults !== null) {
     // Populate L1 with the shared result for next time
-    cache[itemId] = { hash, results: sharedResults };
+    cache[itemId] = { hash, results: sharedResults, at: Date.now() };
     return sharedResults;
   }
 
@@ -442,7 +516,7 @@ async function setCachedSpellcheck(itemId, text, results, mode = 'legacy') {
 
   // L1: Local cache
   const cache = await loadSpellCache();
-  cache[itemId] = { hash, results };
+  cache[itemId] = { hash, results, at: Date.now() };
 
   // L2: Shared cache (fire-and-forget)
   setSharedCachedSpellcheck(itemId, hash, results);
@@ -532,11 +606,10 @@ async function getSpellEngine() {
 }
 
 // Picks the checker and reports whether the result may be cached.
-// Returns { errors, cacheable }.
+// Returns { errors, cacheable }. A failed check (LanguageTool down, AI error)
+// is { errors: [], cacheable: false }: callers must not read it as "no errors".
 async function runSpellcheck(text) {
-  if ((await getSpellEngine()) !== 'haiku') {
-    return { errors: validateSpellingResults((await checkSpellingLanguageTool(text)) || []), cacheable: true };
-  }
+  if ((await getSpellEngine()) !== 'haiku') return legacyLanguageTool(text);
   try {
     return { errors: validateSpellingResults(await checkSpellingAI(text), { properNounGuard: false }), cacheable: true };
   } catch (err) {
@@ -545,16 +618,26 @@ async function runSpellcheck(text) {
         loggedLanguageToolFallback = true;
         console.info('[PubScanBG] No Anthropic API key set — spellcheck falling back to LanguageTool');
       }
-      return { errors: validateSpellingResults((await checkSpellingLanguageTool(text)) || []), cacheable: true };
+      return legacyLanguageTool(text);
     }
     console.warn('[PubScanBG] AI spellcheck failed — skipping (not cached):', err?.message || err);
     return { errors: [], cacheable: false };
   }
 }
 
+async function legacyLanguageTool(text) {
+  const lt = await checkSpellingLanguageTool(text);
+  return lt === null ? { errors: [], cacheable: false } : { errors: validateSpellingResults(lt), cacheable: true };
+}
+
 // ─── Spellcheck engine B: LanguageTool API (default; also the no-API-key fallback for Haiku) ──
 
-async function checkSpellingLanguageTool(text) {
+// Returns [{ word, correction }], or null when the request failed.
+// Legacy pipeline (default): only matches with a suggestion that differs from
+// the word itself, 3+ characters — it shows the suggestion as the fix.
+// `allRejected` (consensus confirmer): every word LanguageTool rejects, with
+// or without a suggestion (correction '' when it has none).
+async function checkSpellingLanguageTool(text, { allRejected = false } = {}) {
   if (!text || text.length < 5) return [];
 
   // Strip HTML tags and collapse whitespace
@@ -593,6 +676,11 @@ async function checkSpellingLanguageTool(text) {
     const data = await response.json();
     if (!data.matches || !Array.isArray(data.matches)) return [];
 
+    if (allRejected) {
+      return data.matches
+        .map(m => ({ word: cleanText.substring(m.offset, m.offset + m.length), correction: m.replacements?.[0]?.value || '' }))
+        .filter(e => e.word.trim());
+    }
     return data.matches
       .filter(m => m.replacements && m.replacements.length > 0)
       .map(m => ({
@@ -673,7 +761,7 @@ const PUB_SCAN_LOCAL_WHITELIST_KEY = 'pubScanLocalWhitelist'; // { word: true }
 async function loadLearnedWhitelist(force = false) {
   const fresh = Date.now() - learnedWhitelistFetchedAt < WHITELIST_TTL_MS;
   if (learnedWhitelist && fresh && !force) return learnedWhitelist;
-  let shared = [];
+  let shared = null; // null = the shared list could not be read this time
   const scFetch = globalThis.__spellcheckFetch;
   if (scFetch) {
     try {
@@ -693,9 +781,14 @@ async function loadLearnedWhitelist(force = false) {
     const stored = await chrome.storage.local.get(PUB_SCAN_LOCAL_WHITELIST_KEY);
     localWords = Object.keys(stored[PUB_SCAN_LOCAL_WHITELIST_KEY] || {});
   } catch (e) { /* optional */ }
-  if (shared.length || localWords.length || !learnedWhitelist) {
+  if (shared) {
     learnedWhitelist = new Set([...shared, ...localWords]);
     learnedWhitelistFetchedAt = Date.now();
+  } else if (learnedWhitelist) {
+    // Backend unreachable: keep the shared words we had, add the local ones.
+    for (const w of localWords) learnedWhitelist.add(w);
+  } else {
+    learnedWhitelist = new Set(localWords);
   }
   return learnedWhitelist;
 }
@@ -733,6 +826,7 @@ function clearProgress() {
 // ─── Main scan orchestrator ─────────────────────────────────────────
 
 let scanRunning = false;
+export const isPublicationScanRunning = () => scanRunning;
 
 export async function runBackgroundPublicationScan() {
   if (scanRunning) return null;
@@ -830,8 +924,9 @@ export async function runBackgroundPublicationScan() {
     return null;
   } finally {
     scanRunning = false;
-    // Close offscreen document to free resources
-    closeOffscreen();
+    // Close offscreen document to free resources (awaited, so a sticky recheck
+    // started right after the scan opens a fresh one instead of racing the close).
+    if (!stickyRecheckRunning) await closeOffscreen();
   }
 }
 
@@ -862,7 +957,10 @@ async function loadSuppressions() {
 // the cataloguer → one 'resolved' event (the Worker counts it once even when
 // several machines scan). Whitelisted words and suppressed photo warnings were
 // handled, not fixed, so they are excluded. Only compares like with like: the
-// first scan after a model change has no baseline.
+// first scan after a model change has no baseline. Spelling is compared only
+// when both scans read it the same way: the confirmer answered this time (a
+// failed LanguageTool drops all of its flags), and the dictionary, lists and
+// code were the same (spellFp).
 async function logResolved(previous, result, onlyItemId = null) {
   const scFetch = globalThis.__spellcheckFetch;
   if (!scFetch || !previous || previous._version !== PUB_SCAN_RESULT_VERSION || !previous.items) return 0;
@@ -876,7 +974,9 @@ async function logResolved(previous, result, onlyItemId = null) {
     if (onlyItemId && Number(id) !== Number(onlyItemId)) continue;
     const before = previous.items[id];
     if (!before || !before.scanned || !now.scanned) continue;
+    const spellComparable = !spellUnchecked(now) && (before.spellFp || null) === (now.spellFp || null);
     for (const issue of resolvedIssues(before.issues, now.issues, wasHandled(id))) {
+      if (issue.kind === 'spelling' && !spellComparable) continue;
       events.push({ item_id: Number(id), event: 'resolved', rule_id: issue.id, word: issue.word || '', estimate: now.estimate || null });
     }
   }
@@ -891,7 +991,9 @@ async function logResolved(previous, result, onlyItemId = null) {
 // Each item is reported once, the first time a scan reads it, with every rule
 // it would trigger at the full standard (measureTags). The reviewer panel turns
 // that into "14 of 61 gold lots had no weight" before a level is raised.
-const PUB_SCAN_SEEN_KEY = 'pubScanSeenReported'; // { itemId: reportedAt }
+// v2 (2026-12-12): särskrivning tags and generic pairs were added, so every
+// queue item is reported once more (the Worker ignores tags it already has).
+const PUB_SCAN_SEEN_KEY = 'pubScanSeenReported2'; // { itemId: reportedAt }
 const SEEN_KEEP = 3000;
 
 async function logSeen(result) {
@@ -902,13 +1004,14 @@ async function logSeen(result) {
     const fresh = Object.values(result.items || {}).filter(it => it.scanned && !reported[it.itemId]);
     for (let i = 0; i < fresh.length; i += 200) {
       const batch = fresh.slice(i, i + 200);
-      const resp = await scFetch('POST', '/pub/seen', { items: batch.map(it => ({ item_id: Number(it.itemId), tags: measureTags(it) })) });
+      const resp = await scFetch('POST', '/pub/seen', { items: batch.map(it => ({ item_id: Number(it.itemId), tags: measureTags(it), pairs: it.splitPairs || [] })) });
       if (!resp?.ok) break; // route missing or refused: try again next scan
       for (const it of batch) reported[it.itemId] = Date.now();
     }
     const ids = Object.keys(reported);
     if (ids.length > SEEN_KEEP) ids.sort((a, b) => reported[a] - reported[b]).slice(0, ids.length - SEEN_KEEP).forEach(id => delete reported[id]);
     await chrome.storage.local.set({ [PUB_SCAN_SEEN_KEY]: reported });
+    chrome.storage.local.remove('pubScanSeenReported'); // the v1 list
   } catch (e) {
     console.warn('[PubScanBG] Could not log rule measurements:', e.message);
   }
@@ -916,16 +1019,26 @@ async function logSeen(result) {
 
 // ─── Recheck one item (dashboard "Öppna och rätta" → back) ───────────
 
+const spellUnchecked = r => (r.issues || []).some(i => i.id === 'spell_unchecked');
+
+// The card's contract (message 'recheck-publication-item'):
+//   item in the latest scan            → { item, fixed }
+//   only in the published-with-errors  → { sticky: <updated entry> | null }
+//   (sticky) list                         null = fixed, removed from storage
+// Returns null when the item is in neither, or the recheck failed.
 export async function recheckPublicationItem(itemId) {
   const stored = (await chrome.storage.local.get(PUB_SCAN_CACHE_KEY))[PUB_SCAN_CACHE_KEY];
-  if (!stored || stored._version !== PUB_SCAN_RESULT_VERSION || !stored.items?.[itemId]) return null;
+  if (!stored || stored._version !== PUB_SCAN_RESULT_VERSION || !stored.items?.[itemId]) {
+    return recheckStickyItem(itemId);
+  }
   const previous = JSON.parse(JSON.stringify(stored));
   const old = stored.items[itemId];
   try {
     await ensureOffscreen();
     const dictMap = await loadMisspellingsMap();
     await loadLearnedWhitelist(true);
-    spellCache = null;
+    // Fresh from storage, unless a full scan is using the in-memory cache now.
+    if (!scanRunning) spellCache = null;
     const fresh = await scanItemDeep({ itemId: old.itemId, title: old.title, editUrl: old.editUrl, hasImage: old.imageCount !== 0 }, dictMap);
     // Keep the old record if the page could not be read this time.
     if (!fresh.scanned) return { item: old, fixed: 0 };
@@ -942,7 +1055,7 @@ export async function recheckPublicationItem(itemId) {
     console.warn(`[PubScanBG] Recheck of ${itemId} failed:`, e.message);
     return null;
   } finally {
-    if (!scanRunning) closeOffscreen();
+    if (!scanRunning && !stickyRecheckRunning) closeOffscreen();
   }
 }
 
@@ -964,6 +1077,9 @@ async function saveStickyErrors(sticky) {
 /**
  * After a normal scan completes, save spelling errors as sticky entries.
  * Called from runBackgroundPublicationScan with the scan results.
+ * An item whose page could not be read, or whose spelling could not be
+ * confirmed (spell_unchecked), says nothing about its errors: its sticky
+ * entry is left as it was (a new one is still started from what was found).
  */
 async function promoteStickyErrors(scanResult) {
   if (!scanResult?.items) return;
@@ -973,6 +1089,9 @@ async function promoteStickyErrors(scanResult) {
   const redSpelling = r => (r.issues || []).filter(i => i.kind === 'spelling' && i.level === 'block' && i.word);
 
   for (const r of Object.values(scanResult.items)) {
+    if (!r.scanned) continue;
+    const unchecked = spellUnchecked(r);
+    if (unchecked && sticky[r.itemId]) continue;
     const spell = redSpelling(r);
     if (spell.length) {
       sticky[r.itemId] = {
@@ -983,7 +1102,7 @@ async function promoteStickyErrors(scanResult) {
         lastCheckedAt: now,
         isPublished: false,
       };
-    } else if (sticky[r.itemId] && !sticky[r.itemId].isPublished) {
+    } else if (!unchecked && sticky[r.itemId] && !sticky[r.itemId].isPublished) {
       delete sticky[r.itemId]; // fixed while still in the queue
     }
   }
@@ -995,98 +1114,132 @@ async function promoteStickyErrors(scanResult) {
 }
 
 /**
+ * Re-read one published item with sticky errors and re-run its spelling.
+ * Updates `entry` in place. Returns 'fixed' (no red spelling left), 'open'
+ * (still has errors; entry.issues updated) or 'unchecked' (page or checker
+ * unavailable: entry untouched, never read as "fixed").
+ */
+async function recheckStickyEntry(entry, dictMap, now = Date.now()) {
+  try {
+    const editHtml = await fetchPageHtml(entry.editUrl);
+    const editFields = await parseEditPageFields(editHtml);
+
+    // Also fetch show page for description/condition
+    const showUrl = entry.showUrl || entry.editUrl.replace(/\/edit$/, '');
+    const showHtml = await fetchPageHtml(showUrl);
+    const showData = await parseShowPageForScan(showHtml);
+
+    const combinedText = [editFields.editTitle, showData.description, showData.condition].filter(Boolean).join(' ');
+
+    let spellingErrors;
+    const stickyFields = [editFields.editTitle, showData.description, showData.condition];
+    const consensus = await consensusSpellcheck(stickyFields, editFields.artist, entry.itemId, dictMap);
+    if (consensus) {
+      // Transient confirmer failure: leave the sticky entry untouched.
+      if (!consensus.ok) return 'unchecked';
+      // Sticky rows are the red tier only ("Kontrollera" never becomes sticky).
+      spellingErrors = consensus.flags.filter(f => f.kind !== 'check');
+    } else {
+      const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
+      // Transient checker failure: leave the sticky entry untouched rather than
+      // treating "no result" as "fixed".
+      if (!cacheable) return 'unchecked';
+      spellingErrors = checkerErrors;
+      // Merge dictionary results
+      const dictErrors = checkSpellingDict(combinedText, dictMap);
+      const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
+      for (const de of dictErrors) {
+        if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
+      }
+      // Suppress whitelisted words (same final pass as the main scan).
+      spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editFields.artist);
+    }
+
+    entry.lastCheckedAt = now;
+    // Update title in case it was changed
+    if (editFields.editTitle) entry.title = editFields.editTitle;
+    if (spellingErrors.length === 0) return 'fixed';
+    entry.issues = spellingErrors.map(f => spellIssue(f, stickyFields));
+    return 'open';
+  } catch (e) {
+    // Could not re-check — keep in sticky but don't remove
+    console.warn(`[PubScanBG] Could not re-check sticky item ${entry.itemId}:`, e.message);
+    return 'unchecked';
+  }
+}
+
+// Write recheck outcomes onto the stored list as it is now (a scan or another
+// recheck may have changed it meanwhile). Only entries still there are touched.
+async function applyStickyOutcomes(outcomes) {
+  const sticky = await loadStickyErrors();
+  for (const { entry, outcome } of outcomes) {
+    if (!sticky[entry.itemId]) continue;
+    if (outcome === 'fixed') delete sticky[entry.itemId];
+    else if (outcome === 'open') sticky[entry.itemId] = entry;
+  }
+  await saveStickyErrors(sticky);
+  return sticky;
+}
+
+// The card's recheck of one published-with-errors row (see recheckPublicationItem).
+async function recheckStickyItem(itemId) {
+  const entry = (await loadStickyErrors())[itemId];
+  if (!entry) return null;
+  try {
+    await ensureOffscreen();
+    const dictMap = await loadMisspellingsMap();
+    await loadLearnedWhitelist(true);
+    const outcome = await recheckStickyEntry(entry, dictMap);
+    await saveSpellCache();
+    const sticky = await applyStickyOutcomes([{ entry, outcome }]);
+    // 'unchecked': the row stays as it was; `unchecked` lets the card say so.
+    return outcome === 'unchecked' ? { sticky: sticky[itemId] || null, unchecked: true } : { sticky: sticky[itemId] || null };
+  } catch (e) {
+    console.warn(`[PubScanBG] Recheck of sticky item ${itemId} failed:`, e.message);
+    return null;
+  } finally {
+    if (!scanRunning && !stickyRecheckRunning) closeOffscreen();
+  }
+}
+
+/**
  * Re-check published items with sticky errors to see if they've been fixed.
- * Fetches the edit page of each published sticky item and re-runs spellcheck.
+ * Runs from the 20-min alarm and after a manual full scan ("Kör nu").
  */
 let stickyRecheckRunning = false;
 
 export async function recheckStickyErrors() {
   if (stickyRecheckRunning) return null;
   stickyRecheckRunning = true;
+  let opened = false;
 
   try {
-    const sticky = await loadStickyErrors();
-    const publishedEntries = Object.values(sticky).filter(e => e.isPublished);
-
-    if (publishedEntries.length === 0) {
-      stickyRecheckRunning = false;
-      return sticky;
-    }
+    const publishedEntries = Object.values(await loadStickyErrors()).filter(e => e.isPublished);
+    if (publishedEntries.length === 0) return await loadStickyErrors();
 
     const dictMap = await loadMisspellingsMap();
     await loadLearnedWhitelist(true);
     await ensureOffscreen();
+    opened = true;
 
     const now = Date.now();
-
+    const outcomes = [];
     // Re-check in batches
     for (let i = 0; i < publishedEntries.length; i += PUB_SCAN_BATCH_SIZE) {
       const batch = publishedEntries.slice(i, i + PUB_SCAN_BATCH_SIZE);
-      await Promise.all(batch.map(async (entry) => {
-        try {
-          const editHtml = await fetchPageHtml(entry.editUrl);
-          const editFields = await parseEditPageFields(editHtml);
-
-          // Also fetch show page for description/condition
-          const showUrl = entry.showUrl || entry.editUrl.replace(/\/edit$/, '');
-          const showHtml = await fetchPageHtml(showUrl);
-          const showData = await parseShowPageForScan(showHtml);
-
-          const combinedText = [editFields.editTitle, showData.description, showData.condition].filter(Boolean).join(' ');
-
-          let spellingErrors;
-          const stickyFields = [editFields.editTitle, showData.description, showData.condition];
-          const consensus = await consensusSpellcheck(stickyFields, editFields.artist, entry.itemId, dictMap);
-          if (consensus) {
-            // Transient confirmer failure: leave the sticky entry untouched.
-            if (!consensus.ok) return;
-            // Sticky rows are the red tier only ("Kontrollera" never becomes sticky).
-            spellingErrors = consensus.flags.filter(f => f.kind !== 'check');
-          } else {
-            const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
-            // Transient AI failure: leave the sticky entry untouched rather than
-            // treating "no result" as "fixed".
-            if (!cacheable) return;
-            spellingErrors = checkerErrors;
-            // Merge dictionary results
-            const dictErrors = checkSpellingDict(combinedText, dictMap);
-            const ltWords = new Set(spellingErrors.map(e => e.word.toLowerCase()));
-            for (const de of dictErrors) {
-              if (!ltWords.has(de.word.toLowerCase())) spellingErrors.push(de);
-            }
-            // Suppress whitelisted words (same final pass as the main scan).
-            spellingErrors = dropArtistWords(filterWhitelistedWords(spellingErrors), editFields.artist);
-          }
-
-          entry.lastCheckedAt = now;
-          // Update title in case it was changed
-          if (editFields.editTitle) entry.title = editFields.editTitle;
-
-          if (spellingErrors.length === 0) {
-            // Error is fixed — remove from sticky
-            delete sticky[entry.itemId];
-          } else {
-            entry.issues = spellingErrors.map(f => spellIssue(f, stickyFields));
-          }
-        } catch (e) {
-          // Could not re-check — keep in sticky but don't remove
-          console.warn(`[PubScanBG] Could not re-check sticky item ${entry.itemId}:`, e.message);
-        }
-      }));
+      outcomes.push(...await Promise.all(batch.map(async entry => ({ entry, outcome: await recheckStickyEntry(entry, dictMap, now) }))));
     }
-
-    await saveStickyErrors(sticky);
-    await closeOffscreen();
-    stickyRecheckRunning = false;
-    return sticky;
+    await saveSpellCache();
+    return await applyStickyOutcomes(outcomes);
   } catch (error) {
     console.error('[PubScanBG] Sticky recheck failed:', error);
-    stickyRecheckRunning = false;
-    await closeOffscreen();
     return null;
+  } finally {
+    stickyRecheckRunning = false;
+    if (opened && !scanRunning) await closeOffscreen();
   }
 }
 
 export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_RESULT_VERSION };
 // Test hooks (docs/consensus-dictionary/smoke-scanner.mjs).
-export const __test = { scanItemDeep, spellcheckItem, logResolved, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };
+export const __test = { scanItemDeep, spellcheckItem, logResolved, promoteStickyErrors, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };

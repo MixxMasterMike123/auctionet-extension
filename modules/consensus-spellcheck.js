@@ -20,13 +20,49 @@ export const THRESHOLDS = {
   MIN_LETTERS: 3,       // shorter tokens are never checked
   MIN_UNKNOWN_LETTERS: 4, // an unknown word must be at least this long to be flagged
   CODE_MAX_LETTERS: 4,  // ALL-CAPS tokens (or joined parts) this short are treated as codes
+  GENERIC_PAIR_HOUSES: 20, // log-only särskrivning: the joined word must be this widespread
 };
+
+// ─── Särskrivning (split compounds) ─────────────────────────────────────────
+// Two known words written apart where Swedish writes one ("vit guld" →
+// vitguld). Each half passes on its own, so pairs get their own step. Only
+// these exact pairs are flagged; "sterling" alone stays fine (English text,
+// "sterling, 925"). Shipped in the dictionary JSON as `compounds` (the Worker's
+// compile copies this list); a served list with a higher version wins.
+export const COMPOUNDS = {
+  version: 1,
+  pairs: {
+    // metals
+    'vit guld': 'vitguld', 'gul guld': 'gulguld', 'röd guld': 'rödguld', 'rosé guld': 'roséguld',
+    'sterling silver': 'sterlingsilver', 'ny silver': 'nysilver',
+    // materials
+    'berg kristall': 'bergkristall', 'sötvattens pärla': 'sötvattenspärla', 'pärle mor': 'pärlemor',
+    'valnöts fanér': 'valnötsfanér', 'mahogny fanér': 'mahognyfanér',
+  },
+};
+// "vit och rödguld" → "vit- och rödguld": the shared ending needs a hyphen.
+const GOLD_COLOURS = new Set(['vit', 'gul', 'röd', 'rosé']);
+
+// The pair list to use: a served one (dictionary JSON `compounds`, or the
+// edit page's stored copy) wins when its version is higher than the bundled
+// list. Keys are NFC lowercase, like token words.
+export function compoundList(served) {
+  const list = served && served.pairs && typeof served.pairs === 'object' && (served.version || 0) > COMPOUNDS.version ? served : COMPOUNDS;
+  const map = new Map(Object.entries(list.pairs).map(([p, c]) => [String(p).normalize('NFC').toLowerCase(), String(c).normalize('NFC').toLowerCase()]));
+  return { version: list.version, map };
+}
+
+// Bump when a change here can make an existing flag disappear: the scanner
+// does not count spelling issues as fixed across a version change.
+export const CHECK_VERSION = 2;
 
 const LOWER_RE = /\p{Ll}/u;
 const UPPER_RE = /\p{Lu}/u;
 const LETTER_RE = /\p{L}/u;
 const DIGIT_RE = /\p{N}/u;
-const TOKEN_RE = /[\p{L}\p{N}]+(?:[-'’&.][\p{L}\p{N}]+)*\.?/gu;
+// Combining marks (\p{M}) belong to the word: decomposed text writes "é" as
+// e + U+0301. Token words are NFC; offsets and `raw` stay in the caller's string.
+const TOKEN_RE = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*(?:[-'’&.][\p{L}\p{N}][\p{L}\p{N}\p{M}]*)*\.?/gu;
 
 // ─── Dictionary ─────────────────────────────────────────────────────────────
 
@@ -52,7 +88,8 @@ export function buildDictionary(json, { excludeLocal = null } = {}) {
     byLen.get(L).push([w, occ]);
   }
   for (const ch of [...alphabet]) if (!LETTER_RE.test(ch)) alphabet.delete(ch);
-  return { sv, fx, local, byLen, alphabet: [...alphabet], version: json.version || 0 };
+  const list = compoundList(json.compounds);
+  return { sv, fx, local, byLen, alphabet: [...alphabet], compounds: list.map, compoundsVersion: list.version, version: json.version || 0 };
 }
 
 const svOcc = (d, w) => (d.sv.get(w) || [0, 0])[0];
@@ -140,32 +177,52 @@ function caseOf(raw) {
 
 // Character ranges inside quotation marks ("…", ”…”, “…”, «…», „…“). Quoted
 // text is verbatim (titles, inscriptions, foreign book names) — not the
-// cataloguer's own spelling — so it is never checked.
+// cataloguer's own spelling — so it is never checked. A stray mark must not
+// hide the rest of the text, so:
+//   - " or ” right after a digit never opens a quotation: it is an inch mark
+//     (10" i diameter). It can still close one ("K&L 835", "Ariel 12-85");
+//   - a quotation never spans a line break (a new field or paragraph);
+//   - a quotation is at most QUOTE_MAX characters. A mark further away than
+//     that from the open one closes nothing: it opens anew if a word follows.
+//     (Real inscriptions run past 80 characters: "År 1899 den 20 Dec. blef …".)
+const QUOTE_MAX = 120;
 function quotedRanges(text) {
   const ranges = [];
-  const re = /["”“„«»]/g;
+  const re = /["”“„«»\n]/g;
   let open = -1, m;
   while ((m = re.exec(text))) {
-    if (open < 0) open = m.index;
-    else { ranges.push([open, m.index]); open = -1; }
+    const i = m.index, ch = m[0];
+    if (ch === '\n') { open = -1; continue; }
+    if (open < 0 && (ch === '"' || ch === '”') && i > 0 && DIGIT_RE.test(text[i - 1])) continue;
+    if (open < 0) open = i;
+    else if (i - open > QUOTE_MAX) open = /[\p{L}\p{N}]/u.test(text[i + 1] || '') ? i : -1;
+    else { ranges.push([open, i]); open = -1; }
   }
   return ranges;
 }
 
 // Tokens with original form, case class, sentence-start flag and offset.
+// `raw`, `index` and `end` refer to `text` exactly as given; `word` is NFC
+// lowercase. `dot`: the token was followed by a full stop (respt., ungf.).
 export function tokenize(text) {
   const tokens = [];
   const quotes = quotedRanges(text);
+  // Linear: only the text since the previous token is looked at (plus that
+  // token and the character before it, for "cm. Höjd" and "A. Morlon").
+  let prevStart = -1, prevEnd = 0;
   for (const m of text.matchAll(TOKEN_RE)) {
     const raw = m[0].replace(/\.$/, '');
+    const gap = text.slice(prevEnd, m.index);
+    const before = (prevStart < 0 ? gap : text.slice(Math.max(0, prevStart - 1), m.index)).trimEnd();
+    prevStart = m.index; prevEnd = m.index + m[0].length;
     if (!raw) continue;
-    const before = text.slice(0, m.index).replace(/\s+$/, '');
     // A new line (field or paragraph boundary) starts a sentence.
     // A single capital initial ("A. Morlon") does not end a sentence.
-    const sentenceStart = before === '' || /\n[ \t]*$/.test(text.slice(0, m.index)) ||
+    const nl = gap.lastIndexOf('\n');
+    const sentenceStart = before === '' || (nl >= 0 && /^[ \t]*$/.test(gap.slice(nl + 1))) ||
       (/[.!?:]["”»)]?$/.test(before) && !/(^|[\s.])\p{Lu}\.$/u.test(before));
     const quoted = quotes.some(([a, b]) => m.index > a && m.index < b);
-    tokens.push({ raw, word: raw.toLowerCase(), case: caseOf(raw), sentenceStart, quoted, index: m.index });
+    tokens.push({ raw, word: raw.normalize('NFC').toLowerCase(), case: caseOf(raw), sentenceStart, quoted, index: m.index, end: m.index + raw.length, dot: m[0].length > raw.length });
   }
   return tokens;
 }
@@ -218,21 +275,104 @@ export function isCompound(d, w) {
 
 // ─── Main check ─────────────────────────────────────────────────────────────
 
+// Two neighbouring tokens with nothing but spaces between them: no punctuation,
+// no line break (a new field or paragraph), no quotation.
+const PLAIN_WORD_RE = /^\p{L}+$/u;
+function adjacent(text, a, b) {
+  return !a.quoted && !b.quoted && PLAIN_WORD_RE.test(a.word) && PLAIN_WORD_RE.test(b.word)
+    && /^[ \t ]+$/.test(text.slice(a.end, b.index));
+}
+const oneSpace = s => s.replace(/\s+/g, ' ');
+
+// Step 0 (spec: särskrivning). Runs before the single-word pass, because each
+// half of "vit guld" is a known word and would otherwise never be looked at.
+// Returns flags plus the token indexes they cover (skipped by the word pass).
+// Each flag carries `start`/`end`: offsets into `text` of the exact words as
+// written (two spaces, a tab or a no-break space included); `raw` is that text
+// with its spaces collapsed, `word` the lowercase key (also the whitelist key).
+// `pairLog` (optional array) collects log-only generic hits: any pair whose
+// joined form is common in Swedish houses. They are measured, never shown.
+export function checkPairs(text, tokens, d, { whitelist = new Set(), pairLog = null } = {}) {
+  const flags = [], used = new Set();
+  // Inside a phrase approved as written ("vit och röd guld"): its inner pairs
+  // ("röd guld") are approved with it. The words themselves are still judged.
+  const approved = new Set();
+  const compounds = d.compounds || new Map();
+  const flag = (word, correction, rule, from, to) => flags.push({
+    word, correction, kind: 'spelling', reason: rule === 'compound_hyphen' ? 'compound-hyphen' : 'split-compound', rule,
+    raw: oneSpace(text.slice(from.index, to.end)), start: from.index, end: to.end,
+  });
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (used.has(i) || approved.has(i)) continue;
+    const a = tokens[i], b = tokens[i + 1];
+    if (!adjacent(text, a, b)) continue;
+
+    // "vit och röd guld" → "vit- och rödguld": both mistakes, one fix.
+    const c = tokens[i + 2], e = tokens[i + 3];
+    if (GOLD_COLOURS.has(a.word) && b.word === 'och' && c && e && GOLD_COLOURS.has(c.word) && e.word === 'guld'
+        && adjacent(text, b, c) && adjacent(text, c, e)) {
+      const word = `${a.word} och ${c.word} guld`;
+      if (!whitelist.has(word)) {
+        flag(word, `${a.word}- och ${c.word}guld`, 'split_compound', a, e);
+        for (let k = i; k <= i + 3; k++) used.add(k);
+      } else {
+        approved.add(i + 1); approved.add(i + 2);
+      }
+      continue;
+    }
+
+    // "vit och rödguld" → "vit- och rödguld"
+    if (GOLD_COLOURS.has(a.word) && b.word === 'och' && c && adjacent(text, b, c)
+        && c.word.endsWith('guld') && GOLD_COLOURS.has(c.word.slice(0, -4))) {
+      const word = `${a.word} och ${c.word}`;
+      if (!whitelist.has(word)) {
+        flag(word, `${a.word}- och ${c.word}`, 'compound_hyphen', a, c);
+        used.add(i); used.add(i + 1); used.add(i + 2);
+      } else {
+        approved.add(i + 1);
+      }
+      continue;
+    }
+
+    const pair = `${a.word} ${b.word}`;
+    if (compounds.has(pair)) {
+      if (!whitelist.has(pair)) {
+        flag(pair, compounds.get(pair), 'split_compound', a, b);
+        used.add(i); used.add(i + 1);
+      }
+      continue;
+    }
+    if (pairLog && [...a.word].length >= 2 && [...b.word].length >= 3 && !whitelist.has(pair)) {
+      const joined = a.word + b.word;
+      if (svHouses(d, joined) >= THRESHOLDS.GENERIC_PAIR_HOUSES) pairLog.push({ pair, candidate: joined, raw: oneSpace(text.slice(a.index, b.end)) });
+    }
+  }
+  return { flags, used };
+}
+
 /**
  * Check one text. Returns flags:
- *   { word, correction, kind: 'spelling'|'check'|'formatting', reason, curated?, raw }
+ *   { word, correction, kind: 'spelling'|'check'|'formatting', reason, curated?, rule?, raw, start?, end? }
+ * `rule` marks the pair rules ('split_compound', 'compound_hyphen'); their
+ * `word` is the pair as written apart, lowercase ("vit guld"), and
+ * `start`/`end` locate the exact words in `text` (see checkPairs).
  * Options:
  *   artist      artist field (tokens inside it are names, never flagged)
- *   whitelist   Set of lowercase words confirmed correct (house override)
+ *   whitelist   Set of lowercase words (and pairs) confirmed correct (house override)
  *   rejected    Set of lowercase words confirmed wrong (always flagged)
- *   curated     Map lowercase misspelling → correction (always flagged)
+ *   curated     Map lowercase misspelling → correction (always flagged). A key
+ *               ending in a full stop ("respt.") matches the word followed by one.
  *   ltRejects   Set of lowercase words the confirmer (LanguageTool) rejected,
  *               or null if no confirmer result is available
+ *   pairLog     array to collect log-only generic särskrivning hits (see checkPairs)
+ * Text in decomposed form (e + U+0301) is read as NFC; `raw` and the pair
+ * offsets still refer to `text` as given.
  */
-export function checkText(text, d, { artist = '', whitelist = new Set(), rejected = new Set(), curated = new Map(), ltRejects = null } = {}) {
+export function checkText(text, d, { artist = '', whitelist = new Set(), rejected = new Set(), curated = new Map(), ltRejects = null, pairLog = null } = {}) {
   const T = THRESHOLDS;
-  const tokens = tokenize(text || '');
-  const artistLower = (artist || '').toLowerCase();
+  text = text || '';
+  const tokens = tokenize(text);
+  const artistLower = (artist || '').normalize('NFC').toLowerCase();
   const flags = [];
   const seen = new Set();
 
@@ -242,6 +382,8 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
 
   const add = f => { if (!seen.has(f.word)) { seen.add(f.word); flags.push(f); } };
   const ltAgrees = w => ltRejects === null || ltRejects.has(w);
+  // The curated key for a word: "respt." only when the text has the stop.
+  const curatedKey = (w, tok) => curated.has(w) ? w : tok.dot && curated.has(w + '.') ? w + '.' : null;
 
   // Decide one plain (non-glued) word. Returns a flag or null.
   const judge = (w, tok, i) => {
@@ -251,7 +393,8 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
       const s = suggest(d, w, 1)[0];
       return { word: w, correction: s ? s.word : '', kind: 'spelling', reason: 'rejected', raw: tok.raw };
     }
-    if (curated.has(w)) return { word: w, correction: curated.get(w), kind: 'spelling', reason: 'curated', curated: true, raw: tok.raw };
+    const ck = curatedKey(w, tok);
+    if (ck) return { word: ck, correction: curated.get(ck), kind: 'spelling', reason: 'curated', curated: true, raw: ck === w ? tok.raw : tok.raw + '.' };
     if (artistLower && artistLower.includes(w)) return null;
 
     // ALL-CAPS words longer than a code are the object word of a Swedish
@@ -283,15 +426,23 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
     return { word: w, correction: sugg ? sugg.word : '', kind: sugg ? fixKind(d, w, sugg) : 'check', reason: 'unknown', raw: tok.raw };
   };
 
+  // Step 0: pairs first (särskrivning, missing hyphen).
+  const pairs = checkPairs(text, tokens, d, { whitelist, pairLog });
+  pairs.flags.forEach(add);
+
   tokens.forEach((tok, i) => {
     const w = tok.word;
     const letters = letterCount(w);
-    if (letters === 0 || tok.quoted) return;
+    if (letters === 0 || tok.quoted || pairs.used.has(i)) return;
 
-    // Step 1: codes / model numbers.
+    // Step 1: codes / model numbers. The curated and rejected lists are asked
+    // first: a listed misspelling is still one in capitals (BYRÄ, HOJD).
     if (tok.case === 'upper') {
       const parts = tok.raw.split(/[-'’&.]|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u).filter(p => LETTER_RE.test(p));
-      if (parts.every(p => letterCount(p) <= T.CODE_MAX_LETTERS)) return;
+      if (parts.every(p => letterCount(p) <= T.CODE_MAX_LETTERS)) {
+        if (rejected.has(w) || curatedKey(w, tok)) { const f = judge(w, tok, i); if (f) add(f); }
+        return;
+      }
     }
 
     const glued = /[-'’&.]/.test(w) || (DIGIT_RE.test(w) && LETTER_RE.test(w));
@@ -302,7 +453,7 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
     const parts = w.split(/[-'’&.]|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u).filter(p => letterCount(p) > 0);
     const wordParts = parts.filter(p => !DIGIT_RE.test(p));
     if (DIGIT_RE.test(w) && !wordParts.some(p => letterCount(p) >= 4)) return; // code-like (sb26sub, 18cm)
-    const partFlags = wordParts.map(p => judge(p, { ...tok, raw: p, word: p }, i)).filter(Boolean);
+    const partFlags = wordParts.map(p => judge(p, { ...tok, raw: p, word: p, dot: false }, i)).filter(Boolean);
     if (partFlags.length) { partFlags.forEach(add); return; }
     // Every part is fine. Only two shapes are a missing space: a dot between two
     // real words (slitage.ej, cm.Höjd — not abbreviations like e.Kr) and a word

@@ -128,7 +128,7 @@ Still to do in Phase 1:
 - **Scanner** (`publication-scanner-bg.js`):
   - The consensus chain runs first; the legacy pipeline is the fallback if `data/consensus-dictionary-v1.json` fails to load.
   - Fields are joined with newlines, so each field starts a sentence.
-  - The confirmer cache key is `consensus-v1|engine|text`. A LanguageTool failure returns `null` and is never cached.
+  - The confirmer cache key is `consensus-v2|engine|text` (v2 since 2026-12-12: the confirmer now returns every word LanguageTool rejects, also those without a suggestion). A LanguageTool failure returns `null` and is never cached.
   - Rejected whitelist words are loaded and always flagged.
   - `PUB_SCAN_SPELL_VERSION` = 9.
 - **Two tiers:**

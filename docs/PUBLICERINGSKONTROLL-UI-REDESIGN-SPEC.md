@@ -330,7 +330,7 @@ A live-shaped simulation of 55 items (2 spelling errors, 1 gold item without wei
 | 4 | + 3 photos or fewer from 10 000 kr | The rest of the Fotokö | The photo routine and capacity are in place |
 | 5 | The thresholds drop to 3 000 kr | | The earlier levels run without friction |
 
-- **Always enforced:** "Spelling could not be checked" (a failed check must never look clean) and a scan error. Artist in title and empty fields are not part of any level yet. They show as tips and are measured, and can be slotted into a level later.
+- **Always enforced:** "Spelling could not be checked" (a failed check must never look clean) and a scan error. An empty description follows the short-description switch (it is the shortest description there is), and no photos at all counts as "3 or fewer" for the photo switch (changed after the Fable review). Artist in title and the other empty fields are not part of any level yet. They show as tips and are measured, and can be slotted into a level later.
 - **Rules that are not active yet** show as one collapsed "ⓘ N tips" on the row. They are never a coloured badge and never appear on "Klar" rows. "Sökord saknas" is now one of those tips.
 - **The Fotokö** still lists every photo shortfall, coloured by urgency: red from the level's value bar (10 000 kr, or 3 000 kr at level 5) with 3 photos or fewer, or no photos at all. Its note says whether photos stop "Klar" yet (from level 4).
 - **Tabs:** Högvärde and Ignorerade only show when they have items.
@@ -353,6 +353,39 @@ A live-shaped simulation of 55 items (2 spelling errors, 1 gold item without wei
 - **The tab count is red items only**, followed by a quiet "· N att kontrollera".
 - Published items with errors stay at the top of Måste rättas rather than in a tab of their own, so the one starting place shows the most urgent thing.
 - The Högvärde KPI tile now opens Att åtgärda.
+
+**Rule switches (same day).** The levels were a fixed order (1 → 5). If the photo routine is ready before the description standard, the house needs photos on without descriptions.
+- Each rule has its own switch in `GET /config` → `rules`: `gold_weight`, `desc_short`, `photos` and `split_compound`. Each is `false` (off) or a number of kr to switch on from (0 = every item). The levels are presets over the first three. When the switches match no level, the panel says "Egna regler". The Worker README has the commands.
+- The Fotokö turns red from the photo switch's threshold once it is on, and from 10 000 kr otherwise.
+- In the statistics, false-alarm shares are judged on a "Totalt" row over the weeks shown. Below 30 decisions it says "för lite data" and is never red. The weekly cells are plain numbers.
+
+**Särskrivning (same day).** "ARMBAND, 18k vit guld" passed, because "vit" and "guld" are both known words.
+- A pair step runs before the single-word check (`checkPairs` in `modules/consensus-spellcheck.js`). Two neighbouring words with only spaces between them are joined. If the pair is on the curated list (`COMPOUNDS`: vit/gul/röd/rosé guld, sterling silver, ny silver, berg kristall, sötvattens pärla, pärle mor, valnöts/mahogny fanér), it is a red "Särskrivning" with a one-click fix that keeps the first word's case.
+- A missing hyphen in "vit och rödguld" (any of vit/gul/röd/rosé) is a red "Bindestreck saknas" → "vit- och rödguld". "vit och röd guld" gets one fix: "vit- och rödguld".
+- A generic rule logs, and never shows, any pair whose joined word is in at least 20 Swedish houses (`pub_pair_seen`). The most common pairs are listed in the statistics panel, to review after 2–3 weeks.
+- "Ordet är rätt" on a pair whitelists the pair, never its words. The edit page's own inline spellcheck runs the same pair step and follows the shared switch (cached `pubScanRules`).
+- "Ordet är rätt" now puts focus on Avbryt, for every red word.
+- **Replay:**
+  - The 600-lot fixture: 6 hits, all "Sterling silver" in Swedish text, all real. The single-word results are unchanged.
+  - Holdout plus Sundsvall's own lots (1 700): 28 hits, all real.
+  - 1 394 Swedish lots from every house, picked by searching for each pair: 142 hits. One is debatable: an English product name inside a Swedish lot ("Sterling silver necklace/pendant").
+  - Run `docs/consensus-dictionary/replay-compounds.mjs` and `test-compounds.mjs`.
+- **Gold weight:** watches with a brand-led title ("OMEGA, … boett i 14k guld") or "SAVONETTUR" were taken for gold jewellery. They are watches now (movement and case words in the title).
+
+**After the Fable review (same day).** Three read-only reviews (spellcheck engine, Worker, card UI) found nothing critical. Every important finding is fixed. The behaviour that changed:
+- **"Resolved" events** are only logged when the spelling check itself succeeded. When the dictionary, the curated list or the checker changed between scans, they are not logged either: each item carries a spelling fingerprint. So the weekly "fel rättade" counts only real fixes.
+- **Published items with errors** are rechecked when the cataloguer comes back from the edit page, and after "Kör nu". Before, only the 20-minute alarm did it.
+- **Pending rechecks** are a list (several tabs, middle-click), and an entry is cleared only when its recheck succeeds.
+- **"Ordet är rätt"** hides a word only after the Worker saves it. A failed save says "Kunde inte spara – försök igen", and a word the shared list marks as wrong offers no "Ordet är rätt".
+- **Ångra** on the edit page swaps back only the swapped word, and only if it is still there unchanged.
+- **Focus** stays on the control you used through redraws and scan progress. The statistics panel stays open. Avbryt is the default in every confirmation.
+- **Spellcheck:**
+  - A curated typo in a short ALL-CAPS word ("BYRÄ") is caught.
+  - An inch mark (`10"`) no longer hides the rest of the text as a quotation.
+  - Decomposed accents match.
+  - Curated abbreviations ending in a dot match.
+  - LanguageTool rejections without a suggestion now reach the confirmer.
+- **Crawl:** counts, "counted" marks and the crawl cursor are committed in one transaction. A failing house no longer blocks the crawl.
 
 **Not verified offline:**
 - Acceptance criteria 2 (red ≤ 25 on the live 62-item queue) and 4 (recheck after saving on Auctionet) need a real scan and a real edit. The scan result logs `ruleCounts`, so criterion 2 can be read from the console after the first run.

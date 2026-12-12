@@ -23,6 +23,9 @@
 <script type="module">
   import { createPubscanCard } from '../../modules/pubscan-card.js';
   import { evaluateItem, spellIssue } from '../../modules/pubscan-rules.js';
+  import { checkPairs, tokenize, COMPOUNDS } from '../../modules/consensus-spellcheck.js';
+  // The real pair step (särskrivning, missing hyphen) on the synthetic titles.
+  const pairFlags = text => checkPairs(text, tokenize(text), { compounds: new Map(Object.entries(COMPOUNDS.pairs)), sv: new Map() }).flags;
   const q = new URLSearchParams(location.search);
 
   // Synthetic queue (labelled as such above), shaped like a real scan.
@@ -40,6 +43,10 @@
       [{ word: 'kompostion', raw: 'Kompostion', correction: 'komposition', kind: 'spelling' }, { word: 'maginalien', correction: 'marginalen', kind: 'check' }]),
     mk(5614421, { title: 'RING, silver, meed grön och blå stenar.', description: 'Ringstorlek 17,5 mm. Vikt 4,2 gram.', condition: 'Bruks- och åldersrelaterat slitage.', estimate: 800, imageCount: 2 },
       [{ word: 'meed', correction: 'med', kind: 'spelling' }]),
+    mk(5614495, { title: 'ARMBAND, 18k vit guld, med 4 safirer.', description: 'Längd 18 cm. Vikt 9,1 gram. Stämplad 750.', condition: 'Bruksslitage.', estimate: 5000, imageCount: 3 },
+      pairFlags('ARMBAND, 18k vit guld, med 4 safirer.')),
+    mk(5614497, { title: 'RING, 18k vit och rödguld, med briljant.', description: 'Ringstorlek 17 mm. Vikt 3,2 gram.', condition: 'Bruksslitage.', estimate: 3500, imageCount: 2 },
+      pairFlags('RING, 18k vit och rödguld, med briljant.')),
     mk(5614433, { title: 'LJUSSTAKAR, 2 st, mässing, Skultuna, 1900-tal.', description: 'Höjd 21 cm.', condition: 'Bruks- och åldersrelaterat slitage.', estimate: 1500, imageCount: 1 }),
     mk(5614440, { title: 'BYRÅ, gustaviansk stil, 1900-talets första hälft.', description: 'Bredd 98, djup 45, höjd 86 cm. Tre lådor med mässingsbeslag.', condition: 'Bruks- och åldersrelaterat slitage, repor och nagg.', estimate: 2400, imageCount: 3, kw: false }),
     mk(5614452, { title: 'GULDMYNT, 10 kr, Oscar II, 1901.', description: 'Diameter 18,9 mm, vikt 4,48 gram. 900/1000.', condition: 'Ytslitage.', estimate: 3200, imageCount: 2 }),
@@ -67,23 +74,36 @@
   };
   const send = async msg => {
     if (msg.type === 'recheck-publication-item') {
+      // A published-with-errors item lives only in the sticky list: fixed → null.
+      if (!scan.items[msg.itemId]) return { success: true, sticky: null };
       const item = structuredClone(scan.items[msg.itemId]); item.issues = item.issues.filter(i => i.level === 'info');
       return { success: true, item, fixed: 2 };
     }
     if (msg.path === '/pub/summary?weeks=6') return { success: true, data: { current: '2026-W50', weeks: [
-      { week: '2026-W50', resolved: 47, rules: { spell_stavfel: { resolved: 12, confirm: 1, skip: 1 }, spell_kontrollera: { resolved: 3, confirm: 4, skip: 1 }, img_min: { resolved: 21, ignore_images: 2 } } },
+      { week: '2026-W50', resolved: 47, rules: { spell_stavfel: { resolved: 12, confirm: 1, skip: 1 }, split_compound: { resolved: 4, confirm: 1 }, spell_kontrollera: { resolved: 3, confirm: 4, skip: 1 }, img_min: { resolved: 21, ignore_images: 2 } } },
       { week: '2026-W49', resolved: 31, rules: { spell_stavfel: { resolved: 9, confirm: 2 }, spell_kontrollera: { resolved: 2, confirm: 5 }, img_min: { resolved: 14, ignore_images: 1 } } } ] } };
     if (msg.path === '/whitelist?status=all') return { success: true, data: [{ word: 'remmare', status: 'active' }] };
-    if (msg.path === '/config') return { success: true, data: { ruleLevel: Number(q.get('level')) || 1 } };
+    if (msg.path === '/config') {
+      // ?level=1–5 → that preset; ?custom=1 → a mix (gold weight + photos, no description rule)
+      const R = await import('../../modules/pubscan-rules.js');
+      const rules = q.get('custom') ? R.normalizeRules({ gold_weight: true, photos: 10000 })
+        : R.normalizeRules({ ...R.DEFAULT_RULES, ...R.RULE_PRESETS[Number(q.get('level')) || 1].rules });
+      return { success: true, data: { rules, preset: R.presetOf(rules) } };
+    }
     if (msg.path === '/pub/rules?days=30') return { success: true, data: { days: 30, counts: { seg_all: 214, seg_gold: 61, seg_10k: 19, seg_3k: 58,
-      gold_weight: 14, desc_short_10k: 3, img_le3_10k: 9, desc_short_3k: 21, img_le3_3k: 34, artist_title: 4, kw_missing: 37 } } };
-    if (msg.path === '/whitelist') return { success: true, data: { status: 'pending' } };
+      gold_weight: 14, desc_short_10k: 3, img_le3_10k: 9, desc_short_3k: 21, img_le3_3k: 34, artist_title: 4, kw_missing: 37,
+      split_compound: 6, compound_hyphen: 2, split_generic: 11 },
+      pairs: [{ pair: 'silver kedja', candidate: 'silverkedja', items: 4 }, { pair: 'guld ring', candidate: 'guldring', items: 3 }, { pair: 'mässing ljusstake', candidate: 'mässingljusstake', items: 1 }] } };
+    // ?save=fail|rejected: "Ordet är rätt" that the Worker did not take.
+    if (msg.path === '/whitelist') return q.get('save') === 'fail' ? { success: false, error: 'offline' }
+      : { success: true, data: { status: q.get('save') === 'rejected' ? 'rejected' : 'pending' } };
     return { success: true, data: [] };
   };
   const card = createPubscanCard(document.getElementById('card'), {
     storage, send, employee: () => 'Förhandsvisning', openWordlist: () => {}, runScan: () => {}, updateNav: () => {},
   });
-  // Preview states for screenshots: ?tab=photo|done|ignored|spelling, ?state=menu|photo|confirm|empty|loading|skipped, ?trusted=0, ?level=1–5
+  // Preview states for screenshots: ?tab=photo|done|ignored|spelling, ?state=menu|photo|confirm|saved|return|progress|empty|loading|skipped, ?trusted=0, ?level=1–5,
+  // ?save=fail|rejected (with state=saved: the line under the word card)
   const state = q.get('state');
   if (state === 'loading') card.loading('Kontrollerar 12 av 62…');
   else if (state === 'empty') {
@@ -92,6 +112,17 @@
     store.publicationScanStickyErrors = {};
     await card.render(clean);
   } else {
+    // state=return: back from the edit page with two items to recheck, one of
+    // them only in the published-with-errors list (both come back fixed).
+    if (state === 'return') {
+      sessionStorage.setItem('extPubscanPendingRecheck', JSON.stringify([
+        { itemId: 5611002, at: Date.now() }, { itemId: 5614421, at: Date.now() }]));
+      // Which rows folded away (for a headless --dump-dom check).
+      const seen = new Set();
+      new MutationObserver(() => document.querySelectorAll('.ext-pk-row--leaving').forEach(r => {
+        seen.add(r.dataset.item); document.body.dataset.folded = [...seen].join(' ');
+      })).observe(document.getElementById('card'), { childList: true, subtree: true });
+    }
     await card.render(scan);
     if (q.get('tab')) card.showTab(q.get('tab'));
     const click = sel => document.querySelector(sel)?.click();
@@ -99,7 +130,15 @@
     if (state === 'photo') click('[data-action="photo-help"]');
     if (state === 'stats') { const d = document.querySelector('.ext-pk-stats'); d?.setAttribute('open', ''); d?.scrollIntoView(); }
     if (state === 'tips') click('[data-action="toggle-tips"]');
-    if (state === 'confirm') { click('.ext-pk-row:nth-child(4) [data-action="correct"]'); document.querySelector('.ext-pk-row:nth-child(4)')?.scrollIntoView(); }
+    if (state === 'confirm' || state === 'saved') { click('.ext-pk-row:nth-child(4) [data-action="correct"]'); document.querySelector('.ext-pk-row:nth-child(4)')?.scrollIntoView(); }
+    if (state === 'saved') click('[data-action="confirm-yes"]');
+    // state=progress: a scan tick and a redraw keep the list and the focused control.
+    if (state === 'progress') {
+      document.querySelector('.ext-pk-row:nth-child(2) [data-action="toggle-tips"]')?.focus();
+      card.progress('Kontrollerar 12 av 62…');
+      card.showTab('todo');
+      card.progress('Kontrollerar 13 av 62…');
+    }
   }
   window.__card = card;
 </script>

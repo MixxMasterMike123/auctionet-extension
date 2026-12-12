@@ -10,8 +10,8 @@
 //          info  — nice to have; never stops an item from counting as done
 //
 // evaluateItem() records every rule at the FULL house standard. What actually
-// blocks "Klar" is decided later by the shared rule level (levelIssues), so the
-// bar can be raised for every machine at once, without a rescan or a release.
+// blocks "Klar" is decided later by the shared rule switches (levelIssues), so
+// the bar can be raised for every machine at once, without a rescan or a release.
 //
 // Two queues (decision 2026-12-12, after the first live run: 48 of 55 items had
 // a photo warning and buried the text problems):
@@ -24,11 +24,16 @@ export const MID_VALUE = 1000;
 export const LEVEL_WEIGHT = { block: 100, fix: 10, info: 1 };
 export const LEVEL_ORDER = { block: 0, fix: 1, info: 2 };
 
-// ─── Rule levels (decision 2026-12-12) ──────────────────────────────────────
-// Start with what nobody can argue with, raise the bar step by step. The level
-// is one shared setting in the Worker (GET /config → { ruleLevel }); every
-// machine follows it. Rules not active yet are still shown quietly as tips and
-// measured (measureTags), so each step can be argued with the house's own data.
+// ─── Rule switches and levels (decisions 2026-12-12) ────────────────────────
+// Start with what nobody can argue with, raise the bar step by step. Each rule
+// that can stop "Klar" has its own switch in the Worker (GET /config → { rules }),
+// shared by every machine: false = off, a number = on from that estimate (kr),
+// 0 = every item. Red spelling and published-with-errors always count.
+// Rules that are off are still shown quietly as tips and measured
+// (measureTags), so each step can be argued with the house's own data.
+//
+// The five levels are presets: the order the house expects to raise the bar
+// in. Any switch can still be set alone (photos before descriptions, say).
 //
 //   level  blocks "Klar"                                  move on when
 //   1      red spelling · published with errors            3–4 weeks cleared daily, spelling false alarms < 20 %
@@ -36,16 +41,51 @@ export const LEVEL_ORDER = { block: 0, fix: 1, info: 2 };
 //   3      + short description from 10 000 kr              a written description standard is agreed
 //   4      + photos from 10 000 kr with 3 or fewer         the photo routine and capacity are in place
 //   5      thresholds lowered to 3 000 kr                  the earlier levels run without friction
-export const RULE_LEVELS = [null,
-  'Stavfel och publicerade med fel',
-  'Guld utan vikt',
-  'Kort beskrivning från 10 000 kr',
-  'Bilder från 10 000 kr (högst 3 bilder)',
-  'Gränserna sänks till 3 000 kr',
+//
+// split_compound is a spelling switch, not a level: on from the start, and only
+// there so särskrivning ("vit guld") can be switched off centrally if it misfires.
+// Levels never touch it.
+export const LEVEL_KEYS = ['gold_weight', 'desc_short', 'photos'];
+export const RULE_KEYS = [...LEVEL_KEYS, 'split_compound'];
+const RULE_DEFAULTS = { gold_weight: false, desc_short: false, photos: false, split_compound: 0 };
+export const RULE_PRESETS = [null,
+  { name: 'Stavfel och publicerade med fel', rules: { gold_weight: false, desc_short: false, photos: false } },
+  { name: 'Guld utan vikt', rules: { gold_weight: 0, desc_short: false, photos: false } },
+  { name: 'Kort beskrivning från 10 000 kr', rules: { gold_weight: 0, desc_short: TOP_VALUE, photos: false } },
+  { name: 'Bilder från 10 000 kr (högst 3 bilder)', rules: { gold_weight: 0, desc_short: TOP_VALUE, photos: TOP_VALUE } },
+  { name: 'Gränserna sänks till 3 000 kr', rules: { gold_weight: 0, desc_short: HIGH_VALUE, photos: HIGH_VALUE } },
 ];
-export const DEFAULT_RULE_LEVEL = 1;
-export const clampLevel = v => Math.min(5, Math.max(1, Math.round(Number(v)) || DEFAULT_RULE_LEVEL));
-export const valueBar = level => (level >= 5 ? HIGH_VALUE : TOP_VALUE);
+export const DEFAULT_RULES = { ...RULE_DEFAULTS };
+
+// Any served or cached value → every RULE_KEYS switch, each false or a whole
+// number of kr. Accepts a preset number (the old { ruleLevel } shape), true for
+// "on for every item", and fills a missing switch with its default.
+export function normalizeRules(raw) {
+  if (typeof raw === 'number' || (typeof raw === 'string' && /^\d$/.test(raw))) {
+    return { ...RULE_DEFAULTS, ...RULE_PRESETS[Math.min(5, Math.max(1, Math.round(Number(raw)) || 1))].rules };
+  }
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const out = {};
+  for (const k of RULE_KEYS) {
+    const v = k in src ? src[k] : RULE_DEFAULTS[k];
+    out[k] = v === true ? 0 : Number.isFinite(v) && v >= 0 ? Math.round(v) : false;
+  }
+  return out;
+}
+
+// The level (1–5) whose preset the level switches match exactly, or null for a
+// mix of our own.
+export function presetOf(rules) {
+  const r = normalizeRules(rules);
+  for (let lvl = 1; lvl <= 5; lvl++) {
+    if (LEVEL_KEYS.every(k => r[k] === RULE_PRESETS[lvl].rules[k])) return lvl;
+  }
+  return null;
+}
+
+const ruleOn = (rules, key, est) => rules[key] !== false && est >= rules[key];
+// Where the Fotokö turns red: the photo rule's threshold once it is on, else 10 000 kr.
+export const photoBar = rules => (rules.photos !== false ? rules.photos : TOP_VALUE);
 const MAX_FEW_IMAGES = 3;
 
 // Which queue an issue belongs to. stamp_photo was kind 'jewellery' before
@@ -78,13 +118,18 @@ const VAGUE = ['bruksslitage', 'normalt slitage', 'vanligt slitage', 'ålderssli
 const KIND_PATTERNS = [
   ['coins', /\b(?:\w*mynt|myntset|sedlar|sedel|medalj(?:er)?|jeton|dukat(?:er)?|riksdaler)\b/i],
   ['stamps', /\bfrimärk\w*/i],
-  ['watch', /\b(?:\w*armbandsur|fickur|damur|herrur|klocka)\b/i],
+  ['watch', /\b(?:\w*armbandsur|fickur|savonett(?:ur)?|damur|herrur|klocka)\b/i],
   ['jewellery', /\b(?:ring|ringar|klackring|armband|armring|halsband|collier|halskedja|kedja|hänge|hängen|brosch|örhängen?|berlock(?:er)?|manschettknappar|smycke(?:n)?|slipsnål|kråsnål|dräktsmycke|pärlhalsband)\b/i],
 ];
+
+// Brand-led watch titles ("OMEGA, Geneve, manuellt uppdrag, boett i 14k guld")
+// name no object word first; the movement or case gives them away.
+const WATCH_DETAIL_RE = /\b(?:boett|urverk|(?:manuellt|automatiskt?|självdragande)\s+uppdrag)\b/i;
 
 export function itemKind(title, category) {
   const head = String(title || '').split(',')[0];
   for (const [kind, re] of KIND_PATTERNS) if (re.test(head) || re.test(category || '')) return kind;
+  if (WATCH_DETAIL_RE.test(String(title || ''))) return 'watch';
   return 'other';
 }
 
@@ -123,8 +168,9 @@ export function wordContext(fields, word) {
 // block; grey "Kontrollera" is info and never blocks (decision 2026-12-12).
 export function spellIssue(flag, fields) {
   const tier = flag.kind === 'check' ? 'kontrollera' : flag.kind === 'formatting' ? 'format' : 'stavfel';
+  const pair = PAIR_RULES[flag.rule];
   return {
-    id: tier === 'kontrollera' ? 'spell_kontrollera' : tier === 'format' ? 'spell_format' : 'spell_stavfel',
+    id: pair ? flag.rule : tier === 'kontrollera' ? 'spell_kontrollera' : tier === 'format' ? 'spell_format' : 'spell_stavfel',
     kind: 'spelling',
     level: tier === 'kontrollera' ? 'info' : 'block',
     tier,
@@ -132,9 +178,14 @@ export function spellIssue(flag, fields) {
     suggestion: flag.correction || '',
     curated: !!flag.curated,
     context: wordContext(fields, flag.raw || flag.word) || wordContext(fields, flag.word),
-    text: tier === 'kontrollera' ? `Kontrollera "${flag.word}"` : tier === 'format' ? `Mellanslag saknas: "${flag.word}"` : `Stavfel: "${flag.word}"`,
+    text: pair ? `${pair}: "${flag.word}"` : tier === 'kontrollera' ? `Kontrollera "${flag.word}"` : tier === 'format' ? `Mellanslag saknas: "${flag.word}"` : `Stavfel: "${flag.word}"`,
   };
 }
+
+// Two-word rules from the consensus chain (checkPairs) and what they are called.
+export const PAIR_RULES = { split_compound: 'Särskrivning', compound_hyphen: 'Bindestreck saknas' };
+// Red spelling of any kind: what the reviewer must fix before "Klar".
+export const RED_SPELLING = new Set(['spell_stavfel', 'spell_format', 'split_compound', 'compound_hyphen']);
 
 // ─── All rules for one scanned item ─────────────────────────────────────────
 // d: { title, editTitle, artist, imageCount, description, condition, estimate,
@@ -231,42 +282,56 @@ export function evaluateItem(d, spell = []) {
   return issues;
 }
 
-// ─── Apply the shared rule level ────────────────────────────────────────────
+// ─── Apply the shared rule switches ─────────────────────────────────────────
 // Returns copies of the item's issues where `level` is what counts NOW
 // (block/fix stop "Klar", info is a quiet tip), `raw` is the full-standard level,
-// and photo issues carry `urgency` for the Fotokö (red = from the value bar with
+// and photo issues carry `urgency` for the Fotokö (red = from photoBar with
 // 3 photos or fewer, or no photos at all; amber = short of the full standard).
-function enforced(i, est, n, level) {
-  const bar = valueBar(level);
+function enforced(i, est, n, rules) {
   switch (i.id) {
-    case 'spell_stavfel': case 'spell_format': return 'block';
+    case 'spell_stavfel': case 'spell_format': case 'split_compound': case 'compound_hyphen': return 'block';
     case 'spell_unchecked': return 'fix'; // a failed check must never look clean
-    case 'gold_weight': return level >= 2 ? 'block' : 'info';
-    case 'desc_short': return level >= 3 && est >= bar ? 'fix' : 'info';
-    case 'img_min': case 'img_lot': return level >= 4 && est >= bar && n !== null && n <= MAX_FEW_IMAGES ? 'block' : 'info';
-    default: return 'info'; // not part of any level yet: shown as a tip, still measured
+    case 'gold_weight': return ruleOn(rules, 'gold_weight', est) ? 'block' : 'info';
+    // No description at all is the shortest description: same switch.
+    case 'desc_short': case 'desc_empty': return ruleOn(rules, 'desc_short', est) ? 'fix' : 'info';
+    // No photos at all is "3 or fewer" too.
+    case 'img_min': case 'img_lot': case 'img_none': return ruleOn(rules, 'photos', est) && n !== null && n <= MAX_FEW_IMAGES ? 'block' : 'info';
+    default: return 'info'; // no switch yet: shown as a tip, still measured
   }
 }
 
-function urgency(i, est, n, level) {
-  if (!isPhotoIssue(i) || i.level === 'info') return null;
+// `now` is the enforced level: whatever stops "Klar" is red in the Fotokö too,
+// even below the full standard's own bar (a photo switch from 0 kr, say).
+function urgency(i, est, n, rules, now) {
+  if (!isPhotoIssue(i)) return null;
+  if (now === 'block') return 'block';
+  if (i.level === 'info') return null;
   if (i.id === 'img_none') return 'block';
   if (i.id === 'stamp_photo') return 'fix';
-  return est >= valueBar(level) && n !== null && n <= MAX_FEW_IMAGES ? 'block' : 'fix';
+  return est >= photoBar(rules) && n !== null && n <= MAX_FEW_IMAGES ? 'block' : 'fix';
 }
 
-export function levelIssues(item, level = DEFAULT_RULE_LEVEL) {
+// `rules` as served by GET /config (or a preset number); see normalizeRules.
+export function levelIssues(item, rules = DEFAULT_RULES) {
+  const r = normalizeRules(rules);
   const est = Number(item.estimate) || 0;
   const n = Number.isInteger(item.imageCount) ? item.imageCount : null;
-  return (item.issues || []).map(i => {
-    const u = urgency(i, est, n, level);
-    const out = { ...i, raw: i.level, level: enforced(i, est, n, level), urgency: u };
+  // Särskrivning switched off centrally: the pair flags disappear, not just turn grey.
+  const pairsOff = !ruleOn(r, 'split_compound', est);
+  return (item.issues || []).filter(i => !(pairsOff && PAIR_RULES[i.id])).map(i => {
+    const now = enforced(i, est, n, r);
+    const u = urgency(i, est, n, r, now);
+    const out = { ...i, raw: i.level, level: now, urgency: u };
     if (i.id === 'img_min' && i.need > 2 && u && Number.isInteger(i.have)) {
       out.text = `${i.have} ${i.have === 1 ? 'bild' : 'bilder'} – ${u === 'block' ? `behöver minst ${i.need}` : `minst ${i.need} rekommenderas`}`;
     }
     return out;
   });
 }
+
+// Every tag measureTags() can send; the Worker stores nothing else.
+export const MEASURE_TAGS = new Set(['seg_all', 'seg_3k', 'seg_10k', 'seg_gold', 'gold_weight', 'desc_short_3k', 'desc_short_10k',
+  'img_le3_3k', 'img_le3_10k', 'img_none', 'artist_title', 'kw_missing', 'split_compound', 'compound_hyphen', 'split_generic']);
 
 // What each scanned item would have triggered at the full standard, plus the
 // groups needed to turn counts into shares ("23 % of gold lots had no weight").
@@ -280,11 +345,16 @@ export function measureTags(item) {
   if (band) tags.push(`seg_${band}`);
   if (isGoldItem(item.title, item.category)) tags.push('seg_gold');
   if (ids.has('gold_weight')) tags.push('gold_weight');
-  if (band && ids.has('desc_short')) tags.push(`desc_short_${band}`);
-  if (band && n !== null && n <= MAX_FEW_IMAGES && (ids.has('img_min') || ids.has('img_lot'))) tags.push(`img_le3_${band}`);
+  if (band && (ids.has('desc_short') || ids.has('desc_empty'))) tags.push(`desc_short_${band}`);
+  if (band && n !== null && n <= MAX_FEW_IMAGES && (ids.has('img_min') || ids.has('img_lot') || ids.has('img_none'))) tags.push(`img_le3_${band}`);
   if (ids.has('img_none')) tags.push('img_none');
   if (ids.has('artist_title')) tags.push('artist_title');
   if (item.hasKeywords === false) tags.push('kw_missing');
+  // Särskrivning: the listed pairs and the missing hyphen (active rules), and
+  // the log-only generic pairs (item.splitPairs, never shown on the item).
+  if (ids.has('split_compound')) tags.push('split_compound');
+  if (ids.has('compound_hyphen')) tags.push('compound_hyphen');
+  if (item.splitPairs?.length) tags.push('split_generic');
   return tags;
 }
 

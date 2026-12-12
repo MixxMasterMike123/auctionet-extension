@@ -84,14 +84,16 @@ export async function getSharedWhitelist(force = false) {
 // whitelist with a confidence derived from the suggestion shape (see
 // classifyFlag). Fire-and-forget: failures are invisible — the local
 // per-session ignore still applies either way.
-export function reportIgnoredWord(word, correction) {
-  const w = (word || '').trim();
+export function reportIgnoredWord(word, correction, { pair = false } = {}) {
+  const w = (word || '').trim().replace(/\s+/g, ' ');
   // Single tokens only — the whitelist is per-word (skips e.g. a dismissed
-  // full artist-name capitalization suggestion).
-  if (!w || /\s/.test(w) || w.length > 100) return;
+  // full artist-name capitalization suggestion). A särskrivning pair approved
+  // as written ("vit guld", up to four words: "vit och röd guld") is the one
+  // exception, stored as the phrase.
+  if (!w || w.length > 100 || (/\s/.test(w) && !pair)) return;
   // Words the Worker would reject (digits, symbols) stay session-ignored
   // only — never optimistically cached, never POSTed.
-  if (!VALID_WORD_RE.test(w)) return;
+  if (!(pair ? w.split(' ').length <= 4 && w.split(' ').every(p => VALID_WORD_RE.test(p)) : VALID_WORD_RE.test(w))) return;
   if (cachedSet) cachedSet.add(w.toLowerCase()); // optimistic: hide it now
   const addedByEl = document.querySelector('.site-header__employee-name');
   safeSendMessage({

@@ -206,34 +206,37 @@
     }
 
     // High-value items that still need work (from the publication scan cache).
-    // A first estimate; the card corrects it once it knows ignored items and
-    // approved words (updateHighValueKpi).
+    // A first estimate; the card corrects it once it knows approved words and
+    // the shared ignore list (updateHighValueKpi). The tile is always made,
+    // hidden at 0, so the card can show it later. If the card has already
+    // counted, its number wins.
+    let highValueTodo = 0;
     try {
       const scanCache = await loadScanCache();
-      let highValueTodo = 0;
       if (scanCache && scanCache._version === PUB_SCAN_RESULT_VERSION) {
-        // Same rules as the card, at the last shared rule level this machine saw.
+        // Same predicate as the card (an item with a scan error is not done),
+        // with the last shared rule switches this machine saw.
         const R = await import(chrome.runtime.getURL('modules/pubscan-rules.js'));
-        const level = R.clampLevel((await chrome.storage.local.get('pubScanRuleLevel')).pubScanRuleLevel);
+        const st = await chrome.storage.local.get(['pubScanRules', 'publicationScanIgnored']);
+        const rules = R.normalizeRules(st.pubScanRules);
+        const ignored = st.publicationScanIgnored || {};
         highValueTodo = Object.values(scanCache.items || {}).filter(it => (it.estimate || 0) >= PUB_SCAN_HIGH_VALUE
-          && !it.error && !R.isDone(R.levelIssues(it, level))).length;
-      }
-      if (highValueTodo > 0) {
-        insightCards.push({
-          count: highValueTodo,
-          label: 'Högvärde med fel',
-          href: '#ext-pubscan',
-          color: 'purple',
-          icon: 'fas fa-gem'
-        });
+          && !ignored[it.itemId] && (it.error || !R.isDone(R.levelIssues(it, rules)))).length;
       }
     } catch (e) { /* no scan cache */ }
-
-    if (actionCards.length === 0 && insightCards.length === 0) return;
+    if (lastHighValueCount != null) highValueTodo = lastHighValueCount;
+    insightCards.push({
+      count: highValueTodo,
+      label: 'Högvärde med fel',
+      href: '#ext-pubscan',
+      color: 'purple',
+      icon: 'fas fa-gem',
+      hidden: highValueTodo === 0,
+    });
 
     // Helper to render a card
     const cardHTML = (c) => `
-      <a class="ext-kpi-card ext-kpi-card--${c.color}" href="${c.href}">
+      <a class="ext-kpi-card ext-kpi-card--${c.color}" href="${c.href}"${c.hidden ? ' style="display:none"' : ''}>
         <div class="ext-kpi-card__icon"><i class="icon ${c.icon}"></i></div>
         <div>
           <div class="ext-kpi-card__count">${c.count}</div>
@@ -267,6 +270,7 @@
       `;
       container.appendChild(insightRow);
     }
+    syncKpiRows(container);
 
     // Insert at the top of the overview content. The legacy .requested-actions
     // container no longer exists (2026 redesign moved reminders into
@@ -725,8 +729,11 @@
   }
 
   // The "Högvärde med fel" KPI tile follows the card's own count (which knows
-  // about ignored items and approved words) once the card has rendered.
+  // about ignored items and approved words) once the card has rendered. The
+  // count is kept for a tile that is made after the card has counted.
+  let lastHighValueCount = null;
   function updateHighValueKpi(count) {
+    lastHighValueCount = count;
     const tile = document.querySelector('.ext-kpi-card[href="#ext-pubscan"]');
     if (!tile) return;
     const num = tile.querySelector('.ext-kpi-card__count');
@@ -736,6 +743,16 @@
       tile.dataset.extWired = '1';
       tile.addEventListener('click', () => pubscanCard?.showTab('todo'));
     }
+    syncKpiRows(tile.closest('.ext-kpi-container'));
+  }
+
+  // A KPI row (and the whole block) with no visible tile is hidden, so a
+  // hidden "Högvärde med fel" tile never leaves an empty "Insikter" heading.
+  function syncKpiRows(container) {
+    if (!container) return;
+    const anyShown = el => [...el.querySelectorAll('.ext-kpi-card')].some(c => c.style.display !== 'none');
+    container.querySelectorAll('.ext-kpi-insights').forEach(row => { row.style.display = anyShown(row) ? '' : 'none'; });
+    container.style.display = anyShown(container) ? '' : 'none';
   }
 
   // ─── Publication Scanner: the card ────────────────────────────

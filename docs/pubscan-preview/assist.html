@@ -29,16 +29,25 @@
   <textarea id="item_condition_sv">Oramad.</textarea>
 </main>
 <script type="module">
-  // ?state=swapped|missing|nosuggestion  (default: the word is found, suggestion offered)
+  // ?state=swapped|undo|edited|otherfield|missing|nosuggestion  (default: the word is found, suggestion offered)
+  //   undo: swap, type at the end, Ångra → only the word goes back
+  //   edited: swap, then retype the swapped word → Ångra leaves the field alone
+  //   otherfield: the link names the wrong field; the word is still found
   const state = new URLSearchParams(location.search).get('state');
   const params = {
     missing: 'pubfix=5614410&hl=meed&to=med&field=title',
     nosuggestion: 'pubfix=5614410&hl=maginalien&field=description&kind=check',
+    otherfield: 'pubfix=5614410&hl=kompostion&to=komposition&field=description',
   }[state] || 'pubfix=5614410&hl=kompostion&to=komposition&field=title';
   history.replaceState(null, '', `${location.pathname}?${params}`);
   const { initPubfixAssist } = await import('../../modules/pubfix-assist.js');
   initPubfixAssist();
-  if (state === 'swapped') document.querySelector('[data-act="swap"]')?.click();
+  const act = a => document.querySelector(`[data-act="${a}"]`)?.click();
+  const title = document.getElementById('item_title_sv');
+  if (['swapped', 'undo', 'edited'].includes(state)) act('swap');
+  if (state === 'undo') { title.value += ' Tillägg.'; act('undo'); }
+  if (state === 'edited') { title.value = title.value.replace('Komposition', 'Kompositionen'); act('undo'); }
+  if (state === 'undo' || state === 'edited') document.body.dataset.title = title.value; // for a headless --dump-dom check
 </script>
 </body>
 </html>

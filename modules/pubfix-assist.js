@@ -1,6 +1,7 @@
 // modules/pubfix-assist.js — the edit-page half of Publiceringskontroll.
 //
-// The card on /admin/sas links here with ?pubfix=<id>&hl=<word>&to=<suggestion>&field=<title|description|condition>.
+// The card on /admin/sas links here with ?pubfix=<id>&hl=<word>&to=<suggestion>&field=<title|description|condition>
+// and kind=check (grey word), split (särskrivning: hl is the pair, "vit guld") or hyphen ("vit och rödguld").
 // This marks the word in Auctionet's own field and offers one button that swaps
 // it for the suggestion. Nothing is saved: the cataloguer saves on Auctionet as
 // usual, and the card rechecks the item when they go back.
@@ -17,15 +18,19 @@ const FIELDS = {
 const PARAMS = ['pubfix', 'hl', 'to', 'field', 'kind'];
 const esc = v => escapeHTML(String(v ?? ''));
 
-// Whole-word, case-insensitive match that also works for å/ä/ö.
+// Whole-word, case-insensitive match that also works for å/ä/ö. The spaces of
+// a word pair match any run of spaces (incl. a non-breaking one), never a line break.
 function findWord(text, word) {
-  const pattern = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[ \u00a0]+/g, '[ \\t\\u00a0]+');
   const m = new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, 'iu').exec(text);
   return m ? { start: m.index, end: m.index + m[0].length, found: m[0] } : null;
 }
 
+// The named field first, then the others: the word may have moved, or the scan
+// may have named the wrong field. Only a word missing from every field is "gone".
 function locate(word, fieldKey) {
-  const order = FIELDS[fieldKey] ? [fieldKey] : Object.keys(FIELDS);
+  const keys = Object.keys(FIELDS);
+  const order = FIELDS[fieldKey] ? [fieldKey, ...keys.filter(k => k !== fieldKey)] : keys;
   for (const key of order) {
     const el = document.querySelector(FIELDS[key].sel);
     const hit = el && findWord(el.value || '', word);
@@ -54,7 +59,8 @@ export function initPubfixAssist() {
   if (!q.get('pubfix') || !word) return;
   const to = (q.get('to') || '').trim();
   const fieldKey = q.get('field');
-  const check = q.get('kind') === 'check'; // a grey "Kontrollera" word: maybe right, maybe not
+  const kind = q.get('kind');
+  const check = kind === 'check'; // a grey "Kontrollera" word: maybe right, maybe not
 
   // A refresh should not bring the bar back.
   try {
@@ -63,14 +69,26 @@ export function initPubfixAssist() {
     history.replaceState(history.state, '', u.pathname + u.search + u.hash);
   } catch (e) { /* ignore */ }
 
-  const spacing = to && word.replace(/\s+/g, '') === to.replace(/\s+/g, '');
+  // A word run into the next ("slitage.ej") vs two words that belong together ("vit guld").
+  const spacing = kind !== 'split' && to && word.replace(/\s+/g, '') === to.replace(/\s+/g, '');
+  const label = kind === 'split' ? 'Särskrivning' : kind === 'hyphen' ? 'Bindestreck saknas'
+    : spacing ? 'Mellanslag saknas' : check ? 'Kontrollera ordet' : 'Stavfel';
   const hit = locate(word, fieldKey);
   const where = FIELDS[hit?.key || fieldKey]?.sv || 'texten';
 
+  // The text is one live region, made once and then only updated, so every
+  // change (swapped, undone) is announced.
   const bar = document.createElement('div');
   bar.className = 'ext-pubfix';
   bar.setAttribute('role', 'region');
   bar.setAttribute('aria-label', 'Rättning från publiceringskontrollen');
+  bar.innerHTML = `
+    <span class="ext-pubfix__icon" aria-hidden="true"></span>
+    <p class="ext-pubfix__text" role="status"></p>
+    <div class="ext-pubfix__actions"></div>`;
+  const iconEl = bar.querySelector('.ext-pubfix__icon');
+  const textEl = bar.querySelector('.ext-pubfix__text');
+  const actionsEl = bar.querySelector('.ext-pubfix__actions');
   document.body.appendChild(bar);
 
   const close = () => {
@@ -85,10 +103,9 @@ export function initPubfixAssist() {
 
   const show = (icon, tone, html, actions) => {
     bar.dataset.tone = tone;
-    bar.innerHTML = `
-      <span class="ext-pubfix__icon" aria-hidden="true">${icon}</span>
-      <p class="ext-pubfix__text" role="status">${html}</p>
-      <div class="ext-pubfix__actions">${actions}${closeBtn}</div>`;
+    iconEl.innerHTML = icon;
+    textEl.innerHTML = html;
+    actionsEl.innerHTML = actions + closeBtn;
   };
 
   if (!hit) {
@@ -98,37 +115,47 @@ export function initPubfixAssist() {
     show(ICON.spell, check ? 'muted' : 'red',
       check
         ? `<strong>Kontrollera ordet i ${esc(where)}:</strong> ”${esc(hit.found)}” är markerat. Rätta det om det är fel, och spara.`
-        : `<strong>Stavfel i ${esc(where)}:</strong> ”${esc(hit.found)}” är markerat. Rätta ordet och spara.`, '');
+        : `<strong>${esc(label)} i ${esc(where)}:</strong> ”${esc(hit.found)}” är markerat. Rätta och spara.`, '');
     setTimeout(() => markWord(hit.el, hit.start, hit.end), 150);
   } else {
     const replacement = matchCase(hit.found, to);
     const ask = () => show(ICON.spell, check ? 'muted' : 'red',
-      `<strong>${spacing ? 'Mellanslag saknas' : check ? 'Kontrollera ordet' : 'Stavfel'} i ${esc(where)}:</strong> ”${esc(hit.found)}”`,
+      `<strong>${esc(label)} i ${esc(where)}:</strong> ”${esc(hit.found)}”`,
       `<button type="button" class="ext-pubfix__btn ext-pubfix__btn--primary" data-act="swap">Byt till ”${esc(replacement)}”</button>`);
     ask();
     setTimeout(() => markWord(hit.el, hit.start, hit.end), 150);
 
-    let before = null;
+    let last = null; // { start, found, fixed }: the swap Ångra can take back
     bar.addEventListener('click', e => {
       const act = e.target.closest('[data-act]')?.dataset.act;
       if (act === 'swap') {
         const cur = hit.el.value;
         const now = findWord(cur, hit.found) || findWord(cur, word);
         if (!now) { show(ICON.info, 'muted', `”${esc(word)}” finns inte längre i ${esc(where)}.`, ''); return; }
-        before = cur;
         const fixed = matchCase(now.found, to);
+        last = { start: now.start, found: now.found, fixed };
         setValue(hit.el, cur.slice(0, now.start) + fixed + cur.slice(now.end));
         markWord(hit.el, now.start, now.start + fixed.length);
         show(ICON.checkCircle, 'green',
           `Bytt till ”${esc(fixed)}”. <strong>Glöm inte att spara.</strong>`,
           `<button type="button" class="ext-pubfix__btn" data-act="undo">${ICON.undo}<span>Ångra</span></button>`);
         bar.querySelector('[data-act="undo"]')?.focus({ preventScroll: true });
-      } else if (act === 'undo' && before != null) {
-        setValue(hit.el, before);
-        before = null;
+      } else if (act === 'undo' && last) {
+        // Take back only the swapped word, and only if it is still there as we
+        // left it: anything typed since stays.
+        const cur = hit.el.value;
+        const { start, found, fixed } = last;
+        last = null;
+        const end = start + fixed.length;
+        const wordChar = c => /[\p{L}\p{N}]/u.test(c || '');
+        if (cur.slice(start, end) !== fixed || wordChar(cur[start - 1]) || wordChar(cur[end])) {
+          show(ICON.info, 'muted', 'Texten har ändrats sedan bytet – ångra för hand.', '');
+          return;
+        }
+        setValue(hit.el, cur.slice(0, start) + found + cur.slice(end));
         ask();
-        const again = findWord(hit.el.value, hit.found);
-        if (again) markWord(hit.el, again.start, again.end);
+        markWord(hit.el, start, start + found.length);
+        bar.querySelector('[data-act="swap"]')?.focus({ preventScroll: true });
       }
     });
   }
