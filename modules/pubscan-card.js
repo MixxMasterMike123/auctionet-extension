@@ -50,6 +50,8 @@ const PENDING_TTL = 3 * 60 * 60 * 1000;
 const RESULT_VERSION = 8;
 const SUMMARY_TTL = 2 * 60 * 1000;
 const LIVE_TTL = 10 * 60 * 1000;    // reload the Worker's results on return after this long
+const LIVE_RETRY_MS = 6000;         // the Worker takes one single-lot recheck per 5 s
+const LIVE_RETRIES = 2;             // a full check takes about 5–10 s
 const URGENT_MS = 24 * 60 * 60 * 1000; // a published lot ending within this tops Att åtgärda
 const FOLD_MS = 260; // the row fold-away, a little longer than the CSS animation
 const LIVE_NOTE = 'En stavningsrättelse är ingen väsentlig ändring – den behöver normalt inte skickas till budgivarna.';
@@ -1501,10 +1503,16 @@ export function createPubscanCard(container, deps) {
   }
 
   // The Worker rechecks one live lot from Auctionet's public API, then the
-  // results are reloaded. 409 means a full check is running: it covers the lot.
+  // results are reloaded. 429 (another lot's recheck started seconds ago:
+  // several lots fixed in a row) and 409 (a run is going) are tried again after
+  // a short wait; a 409 that lasts is a full check, and it covers the lot.
   async function recheckLive(id) {
-    const { ok, status } = await runLive({ item_id: id });
-    return { live: await fetchLive(), ran: ok || status === 409 };
+    let res = await runLive({ item_id: id });
+    for (let i = 0; i < LIVE_RETRIES && !res.ok && (res.status === 429 || res.status === 409); i++) {
+      await sleep(LIVE_RETRY_MS);
+      res = await runLive({ item_id: id });
+    }
+    return { live: await fetchLive(), ran: res.ok || res.status === 409 };
   }
 
   // Recheck one item; a newly clean row folds away and the bar moves (spec §4.1).

@@ -260,7 +260,7 @@ LanguageTool (the free public API) only gets lots whose text is new or changed. 
 
 If any API page fails (HTTP error, network error or bad JSON), the run is recorded as failed and `pub_live_issues` is not touched. The previous results stay.
 
-**Runs** (`pub_live_runs`): a run that started less than 10 minutes ago and has not finished holds the lock, and a second run gets 409. A manual or item run cannot start within 60 s of the previous manual or item run (429). This guards the route while the token rollout is pending. A run that never finished is shown as `interrupted`.
+**Runs** (`pub_live_runs`): a run that started less than 10 minutes ago and has not finished holds the lock, and a second run gets 409. A manual run cannot start within 60 s of the previous manual or item run, and an item run (one lot, sent when a reviewer comes back from fixing it) not within 5 s (429). This guards the route while the token rollout is pending. A run that never finished is shown as `interrupted`.
 
 ### Routes (behind the general token, like `/pub/*`)
 

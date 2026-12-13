@@ -41,7 +41,8 @@ const LT_GAP_MS = 3000;                // spread requests out (20/min)
 const LT_TIMEOUT_MS = 30000;
 const LT_CACHE_VERSION = 'lt1';        // bump when the LanguageTool request changes
 const LOCK_MS = 10 * 60 * 1000;        // an unfinished run younger than this holds the lock
-const MANUAL_GAP_MS = 60 * 1000;       // manual/item runs: at most one per minute
+const MANUAL_GAP_MS = 60 * 1000;       // manual runs: at most one per minute
+const ITEM_GAP_MS = 5 * 1000;          // single-lot rechecks: one per 5 s (several lots fixed in a row)
 const PUBLISHED_VERSION = 1;           // bump when a change here can make an existing flag disappear
 const DAY_MS = 86400000;
 const TZ = 'Europe/Stockholm';
@@ -446,8 +447,12 @@ async function claimRun(db, kind, now) {
     .bind(lockSince, nowIso).first();
   if (active) return { refused: 409, error: 'already running' };
   if (kind !== 'cron') {
+    // A full manual check waits a minute after the last manual or single-lot
+    // run; a single-lot recheck only a few seconds, so lots fixed one after
+    // another each get theirs.
+    const gap = kind === 'item' ? ITEM_GAP_MS : MANUAL_GAP_MS;
     const recent = await db.prepare(`SELECT id FROM pub_live_runs WHERE kind IN ('manual', 'item') AND started_at > ? AND started_at <= ? LIMIT 1`)
-      .bind(new Date(now.getTime() - MANUAL_GAP_MS).toISOString(), nowIso).first();
+      .bind(new Date(now.getTime() - gap).toISOString(), nowIso).first();
     if (recent) return { refused: 429, error: 'too soon' };
   }
   const res = await db.prepare(
@@ -467,6 +472,7 @@ const FINISH_RUN = `UPDATE pub_live_runs SET finished_at = ?, ok = ?, error = ?,
  * Check every live lot (or only `itemId`) and update pub_live_issues.
  * Returns { ok: true, run } or { ok: false, status, error[, run] }:
  *   409 another run holds the lock · 429 a manual/item run started < 60 s ago
+ *   (< 5 s ago for a single-lot run)
  *   502 the Auctionet API failed (nothing changed) · 500 anything else.
  * `sleep` is for tests (pacing without waiting).
  */

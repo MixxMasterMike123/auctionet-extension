@@ -408,7 +408,7 @@ A live-shaped simulation of 55 items (2 spelling errors, 1 gold item without wei
   - 409, 429 and an unreported 502 get one plain line under the status.
   - With rows, a quiet note: "En stavningsrättelse är ingen väsentlig ändring – den behöver normalt inte skickas till budgivarna."
   - Only after a successful run that checked every lot: "Inga fel hittades bland de publicerade föremålen".
-- **Recheck on return:** a Worker row also gets `POST /published-scan/run { item_id }` (in parallel with the local recheck), then the results reload. The row leaves when the Worker no longer finds the error.
+- **Recheck on return:** a Worker row also gets `POST /published-scan/run { item_id }` (in parallel with the local recheck), then the results reload. The row leaves when the Worker no longer finds the error. The Worker takes one single-lot recheck per 5 s, so when several lots were fixed in a row, a 429 (or a 409 while another run is going) is tried again twice, 6 s apart.
   - When the local sticky recheck says "fixed" but the Worker still lists the row (the public API can lag), the row is hidden for the session. `sessionStorage.extPubscanLiveFixed` maps item → fixedAt. The row only comes back if a later check (a newer `last_seen`) still finds the error.
 - **Edit page:** links from a published row carry `live=1`. The helper bar then shows the same note as a quiet second line. `live` is stripped with the other params. The note is styled with CSSOM in `pubfix-assist.js`.
 - **Mondays:** when `weekend` is set (within 36 h of its end) and something was found, the header shows: "Helgen: 3 publicerade föremål med fel hittades (1 redan rättat)." It reads "(inget rättat än)" at 0 and "(alla rättade)" when all are fixed.

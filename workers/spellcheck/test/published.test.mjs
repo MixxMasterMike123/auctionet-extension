@@ -504,7 +504,7 @@ test('10. cron gate: 06:30/12:30 Stockholm in January and July, the other UTC ho
 });
 
 // ─── Runs: lock and manual limit ─────────────────────────────────────────────
-test('runs: 10-minute lock and 60-second manual limit', async () => {
+test('runs: 10-minute lock, 60-second manual limit, 5-second single-lot limit', async () => {
   const env = makeEnv();
   world.lots = [lot(1201, 'VAS, glas.')];
   env.DB.sql.prepare(`INSERT INTO pub_live_runs (kind, started_at) VALUES ('cron', '2026-12-08T05:25:00.000Z')`).run();
@@ -514,9 +514,12 @@ test('runs: 10-minute lock and 60-second manual limit', async () => {
   assert.deepEqual({ ...env.DB.sql.prepare('SELECT ok, error FROM pub_live_runs WHERE id = 1').get() }, { ok: 0, error: 'interrupted' });
 
   assert.equal((await scan(env, '2026-12-08T06:00:00Z', { kind: 'manual' })).ok, true);
-  assert.deepEqual(await scan(env, '2026-12-08T06:00:30Z', { itemId: 1201 }), { ok: false, status: 429, error: 'too soon' });
+  assert.deepEqual(await scan(env, '2026-12-08T06:00:03Z', { itemId: 1201 }), { ok: false, status: 429, error: 'too soon' });
+  assert.equal((await scan(env, '2026-12-08T06:00:06Z', { itemId: 1201 })).ok, true, 'a single-lot recheck waits only 5 s');
+  assert.equal((await scan(env, '2026-12-08T06:00:12Z', { itemId: 1201 })).ok, true, 'lots fixed one after another');
+  assert.deepEqual(await scan(env, '2026-12-08T06:00:30Z', { kind: 'manual' }), { ok: false, status: 429, error: 'too soon' });
   assert.equal((await scan(env, '2026-12-08T06:00:40Z')).ok, true, 'cron is not limited by manual runs');
-  assert.equal((await scan(env, '2026-12-08T06:01:01Z', { itemId: 1201 })).ok, true);
+  assert.equal((await scan(env, '2026-12-08T06:01:13Z', { kind: 'manual' })).ok, true, 'a minute after the last single-lot run');
 });
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
