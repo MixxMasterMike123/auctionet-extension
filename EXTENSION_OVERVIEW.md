@@ -329,11 +329,10 @@ If the system incorrectly detects an artist, the cataloger can dismiss the sugge
 
 ### Real-time Inline Validation
 
-As catalogers type in title, description, and artist fields, the inline validator runs three checks in parallel:
+As catalogers type in title, description, and artist fields, the inline validator runs two checks in parallel:
 
 1. **Brand validation** — checks against a database of known brands (watches, jewelry, glass, ceramics, furniture, electronics, luxury goods) with fuzzy matching
-2. **AI spellcheck** — Claude Sonnet detects general spelling errors in Swedish text, catching misspellings that dictionary-based checks miss (upgraded from Haiku for more reliable detection)
-3. **Swedish dictionary check** — validates common Swedish words and auction-specific terms against a built-in word list
+2. **Spelling** — the same check as Publiceringskontroll (since 2026-12-13), run by the background (`spellcheck-fields`): the dictionary built from Auctionet's listings, LanguageTool only when its answer can change the verdict, the shared approved and rejected lists, curated misspellings and särskrivning. Only what is red in Publiceringskontroll is marked, under the same rule switches. The Add item page and Stavningsaudit use the same check.
 
 Misspelled words are highlighted directly in the field with tooltip corrections — click to auto-correct.
 
@@ -1132,10 +1131,9 @@ Standalone Extension Page (analytics.html — opened from popup)
 Standalone Extension Page (spelling-audit.html — opened from popup)
         │
         └──► Auctionet API (paginated item fetch)
-                  ├──► SwedishSpellChecker (local dictionary)
+                  ├──► background.js ──► the shared spelling check (spellcheck-fields, as Publiceringskontroll)
                   ├──► BrandValidationManager (fuzzy brand matching)
-                  ├──► Common misspellings / forbidden words / structural checks (local)
-                  └──► background.js ──► Claude Haiku 5.5 spellcheck + dictionary (LanguageTool fallback without API key)
+                  └──► Forbidden words / structural checks (local)
 ```
 
 ### Performance Characteristics

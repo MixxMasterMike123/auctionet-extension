@@ -353,6 +353,12 @@ function spellFingerprint(dict, dictMap) {
 // when the dictionary is unavailable. The confirmer (LanguageTool/Haiku) result is
 // cached per item+text; the chain verdict is never cached, so whitelist and
 // dictionary changes apply on the next scan.
+// Each word's verdict depends only on whether the confirmer rejects that one
+// word. So when the chain gives the same flags with "the confirmer rejects
+// every word" as with "it rejects none", its answer cannot change anything and
+// it is not asked: no request, and nothing to fail.
+const CONFIRMER_ALL = { has: () => true };
+const CONFIRMER_NONE = { has: () => false };
 async function consensusSpellcheck(fields, artist, itemId, dictMap) {
   const d = await loadConsensusDict();
   if (!d) return null;
@@ -361,21 +367,36 @@ async function consensusSpellcheck(fields, artist, itemId, dictMap) {
     .map(f => String(f).replace(/<[^>]*>/g, ' ').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').trim())
     .filter(Boolean)
     .join('\n');
-  const conf = await getConfirmerWords(itemId, clean);
-  // NFC like the chain's token words (a decomposed "é" must still match).
-  const ltRejects = new Set(conf.words.flatMap(w => String(w.word || '').normalize('NFC').toLowerCase().split(/\s+/)));
-  const whitelist = new Set([...(learnedWhitelist || []), ...(safeWordsSet || [])]);
-  const pairLog = [];
-  const flags = checkText(clean, d, {
+  const opts = {
     artist: artist || '',
-    whitelist,
+    whitelist: new Set([...(learnedWhitelist || []), ...(safeWordsSet || [])]),
     rejected: learnedRejected || new Set(),
     curated: new Map(Object.entries(dictMap || {})),
-    ltRejects,
-    pairLog,
-  });
+  };
+  const run = (ltRejects, pairLog = null) => checkText(clean, d, { ...opts, ltRejects, pairLog });
+  let ltRejects = CONFIRMER_NONE, ok = true;
+  if (JSON.stringify(run(CONFIRMER_ALL)) !== JSON.stringify(run(CONFIRMER_NONE))) {
+    const conf = await getConfirmerWords(itemId, clean);
+    // NFC like the chain's token words (a decomposed "é" must still match).
+    ltRejects = new Set(conf.words.flatMap(w => String(w.word || '').normalize('NFC').toLowerCase().split(/\s+/)));
+    ok = conf.ok;
+  }
+  const pairLog = [];
+  const flags = run(ltRejects, pairLog);
   const pairs = [...new Map(pairLog.map(p => [p.pair, { pair: p.pair, candidate: p.candidate }])).values()].slice(0, 10);
-  return { flags, ok: conf.ok, pairs, fp: spellFingerprint(d, dictMap) };
+  return { flags, ok, pairs, fp: spellFingerprint(d, dictMap) };
+}
+
+// The same check for the item edit and add pages and Stavningsaudit: fields →
+// { ok, issues } with the queue scan's verdict (spellIssue objects plus `found`,
+// the words as written), or null when the dictionary is unavailable. `ok`
+// false: the confirmer failed, so only the flags that need no confirmer are in.
+export async function spellcheckFields({ fields, artist = '' }) {
+  const dictMap = await loadMisspellingsMap();
+  await loadLearnedWhitelist();
+  const res = await consensusSpellcheck(fields, artist, null, dictMap);
+  if (!res) return null;
+  return { ok: res.ok, issues: res.flags.map(f => ({ ...spellIssue(f, fields), found: f.raw || f.word })) };
 }
 
 // Confirmer words for a text: cached raw LanguageTool/Haiku findings.
@@ -383,13 +404,21 @@ async function consensusSpellcheck(fields, artist, itemId, dictMap) {
 // v2 (2026-12-12): LanguageTool words without a suggestion are kept too (they
 // were dropped before reaching the chain), so v1 entries are not reused.
 const CONFIRMER_CACHE_MODE = 'consensus-v2';
+// Texts without an item (the edit and add pages, Stavningsaudit): kept in
+// memory for the worker's lifetime, the oldest dropped first.
+const textConfirmCache = new Map();
+const TEXT_CONFIRM_MAX = 300;
 async function getConfirmerWords(itemId, text) {
+  const engine = await getSpellEngine();
+  const textKey = `${engine}\n${text}`;
   if (itemId) {
     const cached = await getCachedSpellcheck(itemId, text, CONFIRMER_CACHE_MODE);
     if (cached) return { words: cached, ok: true };
+  } else if (textConfirmCache.has(textKey)) {
+    return { words: textConfirmCache.get(textKey), ok: true };
   }
   let result;
-  if ((await getSpellEngine()) === 'haiku') {
+  if (engine === 'haiku') {
     try {
       result = { words: await checkSpellingAI(text), ok: true };
     } catch (err) {
@@ -399,11 +428,28 @@ async function getConfirmerWords(itemId, text) {
   if (!result) {
     // Every word LanguageTool rejects, with or without a suggestion: the chain
     // only asks "does the confirmer agree this word is wrong?".
+    await languageToolTurn();
     const lt = await checkSpellingLanguageTool(text, { allRejected: true });
     result = { words: lt || [], ok: lt !== null };
   }
   if (result.ok && itemId) await setCachedSpellcheck(itemId, text, result.words, CONFIRMER_CACHE_MODE);
+  if (result.ok && !itemId) {
+    textConfirmCache.set(textKey, result.words);
+    if (textConfirmCache.size > TEXT_CONFIRM_MAX) textConfirmCache.delete(textConfirmCache.keys().next().value);
+  }
   return result;
+}
+
+// LanguageTool's free API takes about 20 requests a minute from one address,
+// so the confirmer's requests go out at least 3 s apart (queue scan, rechecks
+// and the edit pages share the turn).
+const LT_GAP_MS = 3000;
+let ltNextAt = 0;
+async function languageToolTurn() {
+  const now = Date.now();
+  const at = Math.max(now, ltNextAt);
+  ltNextAt = at + LT_GAP_MS;
+  if (at > now) await new Promise(res => setTimeout(res, at - now));
 }
 
 // ─── Legacy spellcheck (fallback when the consensus dictionary is missing) ──

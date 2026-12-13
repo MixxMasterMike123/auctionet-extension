@@ -1,4 +1,4 @@
-import { runBackgroundPublicationScan, recheckStickyErrors, recheckPublicationItem, isPublicationScanRunning, PUB_SCAN_PROGRESS_KEY } from './publication-scanner-bg.js';
+import { runBackgroundPublicationScan, recheckStickyErrors, recheckPublicationItem, spellcheckFields, isPublicationScanRunning, PUB_SCAN_PROGRESS_KEY } from './publication-scanner-bg.js';
 
 // Background script startup
 
@@ -210,6 +210,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (!Number.isInteger(itemId) || itemId <= 0) { sendResponse({ success: false }); return false; }
     recheckPublicationItem(itemId)
       .then(res => sendResponse({ success: !!res, ...(res || {}) }))
+      .catch(() => sendResponse({ success: false }));
+    return true;
+  } else if (request.type === 'spellcheck-fields') {
+    // Item edit/add pages and Stavningsaudit: the same spelling check as
+    // Publiceringskontroll. Reply: { success, ok, issues } (see spellcheckFields).
+    const fields = Array.isArray(request.fields) ? request.fields.slice(0, 3).map(f => String(f ?? '').slice(0, 20000)) : null;
+    if (!fields) { sendResponse({ success: false }); return false; }
+    spellcheckFields({ fields, artist: String(request.artist ?? '').slice(0, 200) })
+      .then(res => sendResponse(res ? { success: true, ...res } : { success: false }))
       .catch(() => sendResponse({ success: false }));
     return true;
   } else if (request.type === 'fetch-admin-html') {

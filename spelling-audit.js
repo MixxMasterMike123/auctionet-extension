@@ -1,4 +1,5 @@
-import { SwedishSpellChecker, COMMON_MISSPELLINGS } from './modules/swedish-spellchecker.js';
+import { htmlToText, splitArtistTitle } from './modules/lot-text.js';
+import { levelIssues, RED_SPELLING } from './modules/pubscan-rules.js';
 import { BrandValidationManager } from './modules/brand-validation-manager.js';
 import { getSharedWhitelist } from './modules/spellcheck-whitelist.js';
 
@@ -41,48 +42,33 @@ const ABBREVIATION_PATTERNS = [
   { pattern: /\bev\.\s/i, label: 'ev. → eventuellt' },
 ];
 
-// ── LanguageTool spellcheck (free, dictionary-based, no hallucinations) ──
-let ltStats = { calls: 0, errors: 0, found: 0 };
+// ── Spelling: the same check as Publiceringskontroll ──
+// Run by the background (dictionary from Auctionet's listings, LanguageTool
+// when its answer can change the verdict, the shared approved and rejected
+// lists, särskrivning), on the lot's text read the way the Worker reads it.
+// Only what is red there is reported, under the same rule switches.
+let spellStats = { unchecked: 0, failed: 0 };
+const FIELD_NAMES = ['title', 'description', 'condition'];
 
-// Safe words that LanguageTool may still flag incorrectly. Canonical list
-// lives in SwedishSpellChecker (the publication scanner uses the same one)
-// so the two surfaces can't drift apart.
-const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
-
-// Rate limiter for LanguageTool free tier (20 req/min, 75K chars/min)
-const ltTimestamps = []; // { time, chars }
-async function waitForLTCapacity(chars) {
-  while (true) {
-    const cutoff = Date.now() - 60000;
-    // Remove entries older than 1 minute
-    while (ltTimestamps.length > 0 && ltTimestamps[0].time < cutoff) ltTimestamps.shift();
-    const reqCount = ltTimestamps.length;
-    const charCount = ltTimestamps.reduce((sum, t) => sum + t.chars, 0);
-    // reqCount === 0: a single text bigger than the whole char budget can
-    // never fit — send it anyway rather than dereference an empty queue below
-    if ((reqCount < 18 && charCount + chars < 70000) || reqCount === 0) {
-      // Reserve capacity NOW, before the request fires, so concurrent callers
-      // see in-flight requests and can't burst past the free-tier limit.
-      // Caller releases this entry (removes it from ltTimestamps) if the
-      // request fails, so a timeout/429/error doesn't permanently eat a slot.
-      const reservation = { time: Date.now(), chars };
-      ltTimestamps.push(reservation);
-      return reservation;
-    }
-    await sleep(Math.max(100, ltTimestamps[0].time + 60000 - Date.now() + 100));
-  }
+async function sharedSpelling(item, rules) {
+  const { artist, title } = splitArtistTitle(htmlToText(item.title));
+  const fields = [title, htmlToText(item.description), htmlToText(item.condition)];
+  let resp = null;
+  try {
+    resp = await chrome.runtime.sendMessage({ type: 'spellcheck-fields', fields, artist });
+  } catch (e) { /* not running as an extension page */ }
+  if (!resp?.success || !Array.isArray(resp.issues)) { spellStats.failed++; return []; }
+  if (!resp.ok) spellStats.unchecked++;
+  const estimate = Number.isFinite(item.estimate) ? Math.round(item.estimate) : 0;
+  return levelIssues({ issues: resp.issues, estimate }, rules)
+    .filter(i => i.level === 'block' && RED_SPELLING.has(i.id))
+    .map(i => {
+      const found = String(i.found || i.word);
+      const at = fields.findIndex(f => f.toLowerCase().includes(found.toLowerCase()));
+      return { originalWord: found, suggestedWord: i.suggestion || '–', source: i.id, field: FIELD_NAMES[at] || 'text' };
+    });
 }
 
-// Release a reservation made by waitForLTCapacity — call on any failure path
-// (timeout, 429, network error) so a failed request doesn't permanently
-// consume free-tier capacity meant for successful requests only.
-function releaseLTCapacity(reservation) {
-  if (!reservation) return;
-  const idx = ltTimestamps.indexOf(reservation);
-  if (idx !== -1) ltTimestamps.splice(idx, 1);
-}
-
-// Load settings from chrome.storage on init
 async function loadSettings() {
   try {
     const syncResult = await chrome.storage.sync.get(['ownCompanyId', 'excludeCompanyId']);
@@ -93,100 +79,6 @@ async function loadSettings() {
   }
 }
 loadSettings();
-
-async function languageToolSpellcheck(title, description, condition) {
-  // Build combined text with field offset tracking
-  const fields = [];
-  let combined = '';
-  for (const [field, text] of [['title', title], ['description', description], ['condition', condition]]) {
-    if (!text || text.length < 3) continue;
-    const startOffset = combined.length;
-    combined += (combined ? ' ' : '') + text;
-    fields.push({ field, startOffset, endOffset: combined.length });
-  }
-  if (combined.length < 5) return [];
-
-  ltStats.calls++;
-  let reservation = null;
-  try {
-    reservation = await waitForLTCapacity(combined.length);
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-    const response = await fetch('https://api.languagetool.org/v2/check', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        text: combined,
-        language: 'sv',
-        enabledCategories: 'TYPOS,SPELLING',
-        disabledCategories: 'GRAMMAR,STYLE,TYPOGRAPHY,PUNCTUATION,CASING'
-      }),
-      signal: controller.signal
-    });
-
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      // Release the reserved slot — this call never actually consumed LT quota
-      releaseLTCapacity(reservation);
-      if (response.status === 429) {
-        console.warn('[LT] Rate limited, waiting 30s...');
-        await sleep(30000);
-      }
-      ltStats.errors++;
-      return [];
-    }
-
-    const data = await response.json();
-    if (!data.matches || !Array.isArray(data.matches)) return [];
-
-    // ALL-CAPS tokens in the title are the artist/maker name by Swedish
-    // cataloging convention ("ROLF LIDBERG, litografi…") — never typos.
-    const titleCapsTokens = new Set(
-      ((title || '').match(/\b[A-ZÅÄÖÜ]{2,}\b/g) || []).map(w => w.toLowerCase())
-    );
-
-    const results = data.matches
-      .filter(m => m.replacements && m.replacements.length > 0)
-      .map(m => {
-        const word = combined.substring(m.offset, m.offset + m.length);
-        // Determine which field this error belongs to
-        const fieldEntry = fields.find(f => m.offset >= f.startOffset && m.offset < f.endOffset);
-        return {
-          originalWord: word,
-          suggestedWord: m.replacements[0].value,
-          confidence: 0.95,
-          source: 'languagetool',
-          field: fieldEntry?.field || 'text',
-          type: 'spelling'
-        };
-      })
-      .filter(e => e.originalWord.length >= 3 &&
-              e.originalWord.toLowerCase() !== e.suggestedWord.toLowerCase() &&
-              !SAFE_WORDS.has(e.originalWord.toLowerCase()) &&
-              !titleCapsTokens.has(e.originalWord.toLowerCase()) &&
-              // Corrections with triple identical letters are LT compound
-              // artifacts ("glassservis") — same guard as the scanner
-              !/(.)\1\1/.test(e.suggestedWord) &&
-              // Skip proper nouns (Capitalized, not ALL CAPS)
-              !((/^[A-ZÅÄÖÜ][a-zåäöü]/.test(e.originalWord)) && !/^[A-ZÅÄÖÜ]+$/.test(e.originalWord)));
-
-    ltStats.found += results.length;
-    return results;
-  } catch (e) {
-    // Release the reserved slot — the request failed, so it never consumed LT quota
-    releaseLTCapacity(reservation);
-    if (e.name === 'AbortError') {
-      console.warn('[LT] Request timed out');
-    } else {
-      console.warn(`[LT] Error: ${e.message}`);
-    }
-    ltStats.errors++;
-  }
-  return [];
-}
 
 // ── Helpers ──
 function stripHtml(html) {
@@ -227,7 +119,7 @@ async function fetchAllItems(companyId, onProgress) {
 }
 
 // ── Analysis ──
-async function analyzeItem(item, spellChecker, brandValidator) {
+async function analyzeItem(item, brandValidator, rules) {
   const title = item.title || '';
   const description = stripHtml(item.description || '');
   const condition = stripHtml(item.condition || '');
@@ -235,47 +127,17 @@ async function analyzeItem(item, spellChecker, brandValidator) {
 
   const errors = { spelling: [], brand: [], forbidden: [], structural: [] };
 
-  // 1. Swedish dictionary spelling
-  for (const [field, text] of [['title', title], ['description', description], ['condition', condition]]) {
-    if (!text) continue;
-    const results = spellChecker.validateSwedishSpelling(text);
-    results.forEach(r => errors.spelling.push({ ...r, field }));
-  }
-
-  // 2. Common misspellings
-  const lowerAll = allText.toLowerCase();
-  for (const [wrong, correct] of Object.entries(COMMON_MISSPELLINGS)) {
-    if (wrong.endsWith('.')) continue; // abbreviation typos: \b can't anchor a trailing period
-    const regex = new RegExp(`\\b${wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
-    if (regex.test(lowerAll)) {
-      errors.spelling.push({ originalWord: wrong, suggestedWord: correct, source: 'common_misspellings', field: 'text' });
-    }
-  }
-
-  // 2b. LanguageTool spellcheck (always-on, free, no API key needed)
-  {
-    const existingWords = new Set(errors.spelling.map(e => (e.originalWord || '').toLowerCase()));
-    const ltResults = await languageToolSpellcheck(title, description, condition);
-    for (const r of ltResults) {
-      if (!existingWords.has((r.originalWord || '').toLowerCase())) {
-        errors.spelling.push(r);
-        existingWords.add((r.originalWord || '').toLowerCase());
-      }
-    }
-  }
+  // 1. Spelling (the same check as Publiceringskontroll)
+  errors.spelling = await sharedSpelling(item, rules);
 
   // 3. Brand misspellings
   const brandResults = brandValidator.detectFuzzyBrandMatches(title, description);
   brandResults.forEach(r => errors.brand.push(r));
 
-  // 3b. Shared learned whitelist (Cloudflare D1) — words employees dismissed
-  // as correct never flag again, regardless of which check flagged them
-  // (runs after ALL word-level checks so brand fuzzy-matches are covered too).
+  // 3b. Shared learned whitelist (Cloudflare D1): words employees dismissed
+  // as correct never flag again. The spelling check applies it itself.
   {
     const whitelist = await getSharedWhitelist();
-    errors.spelling = errors.spelling.filter(
-      e => !whitelist.has((e.originalWord || '').toLowerCase())
-    );
     errors.brand = errors.brand.filter(
       e => !whitelist.has((e.originalBrand || '').toLowerCase())
     );
@@ -465,7 +327,7 @@ function render(results, totalItems) {
 
     const details = [];
     r.errors.spelling.forEach(e => {
-      const sourceTag = e.source === 'languagetool' ? ' [LT]' : '';
+      const sourceTag = e.source === 'split_compound' ? ' [särskrivning]' : e.source === 'compound_hyphen' ? ' [bindestreck]' : e.source === 'spell_format' ? ' [mellanslag]' : '';
       details.push({ cat: 'spelling', text: `"${e.originalWord}" → ${e.suggestedWord}  (${e.field})${sourceTag}` });
     });
     r.errors.brand.forEach(e => {
@@ -622,27 +484,28 @@ async function runAudit() {
     progressText.textContent = `Fetched ${items.length} active items. Analyzing...`;
 
     // Analyze
-    const spellChecker = new SwedishSpellChecker();
     const brandValidator = new BrandValidationManager(null);
     const results = [];
+    let rules = null;
+    try { rules = (await chrome.storage.local.get('pubScanRules')).pubScanRules; } catch (e) { /* default switches */ }
 
-    ltStats = { calls: 0, errors: 0, found: 0 };
+    spellStats = { unchecked: 0, failed: 0 };
 
-    const CONCURRENCY = 5; // 5 parallel LanguageTool calls (respects rate limiter)
+    const CONCURRENCY = 5; // the background spaces LanguageTool requests itself
     for (let i = 0; i < items.length; i += CONCURRENCY) {
       const batch = items.slice(i, i + CONCURRENCY);
       const batchResults = await Promise.all(
-        batch.map(item => analyzeItem(item, spellChecker, brandValidator))
+        batch.map(item => analyzeItem(item, brandValidator, rules))
       );
       results.push(...batchResults);
       const pctDone = 90 + (results.length / items.length) * 10;
       progressFill.style.width = `${pctDone}%`;
-      progressText.textContent = `Spellcheck ${results.length} / ${items.length}... (LT: ${ltStats.calls} req, ${ltStats.found} found)`;
+      progressText.textContent = `Spellcheck ${results.length} / ${items.length}...`;
     }
 
     progressFill.style.width = '100%';
-    progressText.textContent = `Done! ${results.length} items | LanguageTool: ${ltStats.calls} requests, ${ltStats.found} spelling issues, ${ltStats.errors} errors`;
-    console.log('[LT Stats]', ltStats);
+    const notes = [spellStats.unchecked && `${spellStats.unchecked} without LanguageTool (only certain errors)`, spellStats.failed && `${spellStats.failed} not checked`].filter(Boolean);
+    progressText.textContent = `Done! ${results.length} items${notes.length ? ` | Spelling: ${notes.join(', ')}` : ''}`;
 
     render(results, items.length);
 

@@ -429,7 +429,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const engine = pubScanSpellEngineSelect.value === 'haiku' ? 'haiku' : 'languagetool';
     try {
       await chrome.storage.local.set({ pubScanSpellEngine: engine });
-      showStatus(engine === 'haiku' ? 'Skannern använder Claude Haiku 5.5 för stavning.' : 'Skannern använder LanguageTool för stavning.', 'success');
+      showStatus(engine === 'haiku' ? 'Stavkontrollen använder Claude Haiku 5.5.' : 'Stavkontrollen använder LanguageTool.', 'success');
     } catch (error) {
       console.error('Error saving spell engine:', error);
     }

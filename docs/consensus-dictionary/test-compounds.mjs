@@ -222,9 +222,21 @@ await test('swap keeps the case: "Vit guld" → "Vitguld"', () => {
 });
 
 console.log('Edit page (inline checker, mocked chrome/document)');
-const page = { storage: {}, estimate: null, sent: [] };
+const page = { storage: {}, estimate: null, sent: [], whitelist: new Set() };
+const { SwedishSpellChecker } = await import('../../modules/swedish-spellchecker.js');
+const CURATED = new Map(Object.entries(SwedishSpellChecker.getMisspellingsMap()));
+// The background's 'spellcheck-fields' answer, built from the same pieces as
+// spellcheckFields (checkText + spellIssue), with a confirmer that rejects nothing.
+const background = msg => ({
+  success: true, ok: true,
+  issues: checkText(msg.fields.join('\n'), d, { whitelist: page.whitelist, curated: CURATED, ltRejects: { has: () => false } })
+    .map(f => ({ ...spellIssue(f, msg.fields), found: f.raw || f.word })),
+});
 globalThis.chrome = {
-  runtime: { id: 'test', lastError: undefined, sendMessage: (msg, cb) => { page.sent.push(msg); cb?.(null); } },
+  runtime: { id: 'test', lastError: undefined, sendMessage: (msg, cb) => {
+    if (msg.type === 'spellcheck-fields') return Promise.resolve(background(msg));
+    page.sent.push(msg); cb?.(null);
+  } },
   storage: { local: { get: async keys => Object.fromEntries([].concat(keys).filter(k => k in page.storage).map(k => [k, page.storage[k]])) } },
 };
 globalThis.document = {
@@ -238,7 +250,7 @@ const ibv = new InlineBrandValidator();
 const fakeField = value => ({ value, id: 'f', closest: () => null, parentNode: null, dispatchEvent() {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) });
 await test('pair written with a no-break space or two spaces: "Rätta" replaces the exact text', async () => {
   for (const text of ['ARMBAND, 18k Vit guld, med safirer.', 'ARMBAND, 18k Vit  guld, med safirer.', 'RING, 18k rosé guld.']) {
-    const [issue] = await ibv.checkSplitCompounds(text);
+    const [issue] = await ibv.checkSpelling(text);
     assert.ok(issue, `no issue for ${JSON.stringify(text)}`);
     assert.ok(text.includes(issue.originalBrand));
     const field = fakeField(text);
@@ -246,7 +258,7 @@ await test('pair written with a no-break space or two spaces: "Rätta" replaces 
     assert.ok(field.value.includes(issue.suggestedBrand), `${JSON.stringify(field.value)} lacks ${issue.suggestedBrand}`);
     assert.ok(!field.value.includes(issue.originalBrand));
   }
-  const [hy] = await ibv.checkSplitCompounds('ÖRHÄNGEN, 18k vit och  röd guld.');
+  const [hy] = await ibv.checkSpelling('ÖRHÄNGEN, 18k vit och  röd guld.');
   assert.equal(hy.ignoreKey, 'vit och röd guld'); assert.equal(hy.suggestedBrand, 'vit- och rödguld');
 });
 await test('Unicode word edges: a word ending in an accent or starting with Ö is replaced, a longer word is not', () => {
@@ -260,25 +272,26 @@ await test('Unicode word edges: a word ending in an accent or starting with Ö i
 await test('switch: off → nothing; a threshold applies to the estimate field; no estimate → on', async () => {
   const text = 'RING, 18k vit guld.';
   page.storage.pubScanRules = { split_compound: false };
-  assert.equal((await ibv.checkSplitCompounds(text)).length, 0);
+  assert.equal((await ibv.checkSpelling(text)).length, 0);
   page.storage.pubScanRules = { split_compound: 10000 };
-  page.estimate = '5000'; assert.equal((await ibv.checkSplitCompounds(text)).length, 0);
-  page.estimate = '12000'; assert.equal((await ibv.checkSplitCompounds(text)).length, 1);
-  page.estimate = ''; assert.equal((await ibv.checkSplitCompounds(text)).length, 1);
-  page.estimate = null; assert.equal((await ibv.checkSplitCompounds(text)).length, 1);
+  page.estimate = '5000'; assert.equal((await ibv.checkSpelling(text)).length, 0);
+  page.estimate = '12000'; assert.equal((await ibv.checkSpelling(text)).length, 1);
+  page.estimate = ''; assert.equal((await ibv.checkSpelling(text)).length, 1);
+  page.estimate = null; assert.equal((await ibv.checkSpelling(text)).length, 1);
   delete page.storage.pubScanRules;
 });
-await test('list: a stored pubScanCompounds with a higher version wins, an older one is ignored', async () => {
-  page.storage.pubScanCompounds = { version: COMPOUNDS.version + 1, pairs: { 'blå guld': 'blåguld' } };
-  assert.equal((await ibv.checkSplitCompounds('Emalj i blå guld.'))[0]?.suggestedBrand, 'blåguld');
-  assert.equal((await ibv.checkSplitCompounds('RING, 18k vit guld.')).length, 0);
-  page.storage.pubScanCompounds = { version: COMPOUNDS.version, pairs: { 'blå guld': 'blåguld' } };
-  assert.equal((await ibv.checkSplitCompounds('Emalj i blå guld.')).length, 0);
-  assert.equal((await ibv.checkSplitCompounds('RING, 18k vit guld.')).length, 1);
-  delete page.storage.pubScanCompounds;
+await test('the edit page marks what the shared check marks red: a v2 pair, a curated misspelling', async () => {
+  const issues = await ibv.checkSpelling('KAFFESERVIS, Kaffe koppar, exkll. fat. Total vikt ca 120 g.');
+  assert.deepEqual(issues.map(i => [i.originalBrand, i.suggestedBrand, i.source]).sort(), [
+    ['Kaffe koppar', 'Kaffekoppar', 'split_compound'],
+    ['Total vikt', 'Totalvikt', 'split_compound'],
+    ['exkll.', 'exkl.', 'shared_spellcheck'],
+  ].sort());
 });
 await test('approved four-word phrase on the edit page: no flag for it or its inner pair', async () => {
-  assert.equal((await ibv.checkSplitCompounds('18k vit och röd guld.', new Set(['vit och röd guld']))).length, 0);
+  page.whitelist = new Set(['vit och röd guld']);
+  assert.equal((await ibv.checkSpelling('18k vit och röd guld.')).length, 0);
+  page.whitelist = new Set();
 });
 await test('"Rätt ord ✓" on a pair sends up to four words; five are refused', () => {
   page.sent.length = 0;

@@ -30,7 +30,7 @@ export const THRESHOLDS = {
 // "sterling, 925"). Shipped in the dictionary JSON as `compounds` (the Worker's
 // compile copies this list); a served list with a higher version wins.
 export const COMPOUNDS = {
-  version: 1,
+  version: 2,
   pairs: {
     // metals
     'vit guld': 'vitguld', 'gul guld': 'gulguld', 'röd guld': 'rödguld', 'rosé guld': 'roséguld',
@@ -38,6 +38,8 @@ export const COMPOUNDS = {
     // materials
     'berg kristall': 'bergkristall', 'sötvattens pärla': 'sötvattenspärla', 'pärle mor': 'pärlemor',
     'valnöts fanér': 'valnötsfanér', 'mahogny fanér': 'mahognyfanér',
+    // from the generic log (v2, 2026-12-13): house style is the compound
+    'kaffe koppar': 'kaffekoppar', 'total vikt': 'totalvikt', 'total längd': 'totallängd',
   },
 };
 // "vit och rödguld" → "vit- och rödguld": the shared ending needs a hyphen.

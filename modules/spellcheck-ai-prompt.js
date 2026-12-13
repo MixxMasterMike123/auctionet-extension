@@ -1,7 +1,7 @@
 // modules/spellcheck-ai-prompt.js - Shared AI spellcheck prompt (SSOT)
-// Used by both the edit-page inline validator (inline-brand-validator.js) and
-// the background publication scanner (publication-scanner-bg.js), so both
-// surfaces send the identical request and give identical verdicts.
+// Used by the background publication scanner (publication-scanner-bg.js) when
+// the popup's spell engine is Haiku: then Haiku, not LanguageTool, is the
+// confirmer of the shared spelling check (queue, edit and add pages, Stavningsaudit).
 
 export const SPELLCHECK_MODEL = 'claude-haiku-5-5';
 export const SPELLCHECK_MAX_TOKENS = 400;

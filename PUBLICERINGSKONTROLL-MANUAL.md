@@ -87,7 +87,7 @@ disabledCategories=GRAMMAR,STYLE,TYPOGRAPHY,PUNCTUATION,CASING
 - On an HTTP error or timeout the result is "no errors", and that **is cached**.
 
 ### 4.3b Engine B: Claude Haiku 5.5 (opt-in)
-- Model `claude-haiku-5-5`, `max_tokens 400`, prompt in `modules/spellcheck-ai-prompt.js` (shared with the edit page).
+- Model `claude-haiku-5-5`, `max_tokens 400`, prompt in `modules/spellcheck-ai-prompt.js`. When chosen, it is the confirmer everywhere the shared check runs (queue, edit and add pages, Stavningsaudit).
 - The prompt tells the model **not** to report grammar, punctuation, abbreviations (`ink, bl.a, osv, resp, ca`), names, places, brands, case errors, valid inflections (`hängd, längd, höjd, märkt`), or these trade terms: `plymå, karott, karaff, tablå, terrin, skänk, chiffonjé, röllakan, tenn, emalj, porfyr, intarsia, gouache, applique, pendyl, boett, collier, rivière, cabochon, pavé, solitär, entourage`.
 - Results with confidence < 0.8 are dropped.
 - With no API key it falls back to LanguageTool. On any other error it returns nothing and does **not** cache.
@@ -161,7 +161,7 @@ Observed properties of this list:
   - `gull` (Norwegian/Danish for gold, as in "Gull 585")
   - `markt` (German)
 - **Entries whose "correction" is itself misspelled:** `adelstenar → edelstenar` and `edelstener → edelstenar`. Standard Swedish is *ädelstenar*.
-- The edit page also uses a *fuzzy* matcher (similarity > 0.85) and a stop-word list from the same file. **The scanner uses neither.** It uses only the exact map above and the safe words below.
+- Since 2026-12-13 the edit and add pages and Stavningsaudit run the scanner's own check (`spellcheck-fields` in the background), so they use the same exact map and safe words. The fuzzy matcher (similarity > 0.85) in the same file is no longer used for spelling.
 
 ### 5.2 Static safe words (`getSafeWordsSet`, 22 words)
 ```

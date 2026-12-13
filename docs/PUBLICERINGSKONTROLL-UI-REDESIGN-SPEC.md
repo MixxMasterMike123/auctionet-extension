@@ -80,7 +80,7 @@ Senast skannad 09:47 · 62 föremål          Denna vecka: 47 fel rättade före
 | Lot of `N st.` (regex `\b(\d+)\s*st\.?` in the title) with images < N + 1 | 🔴 | `N föremål men bara M bilder` |
 | Category is coins/stamps with 2 images (front + back) | ⚪ | (nothing shown) |
 
-**Jewellery and gold** (title or category matches gold `\b(8|9|14|18|20|21|22|23|24)\s*k\b|\bguld\b|\b(585|750)\b`):
+**Jewellery and gold** (title or category matches gold `\b(8|9|14|18|20|21|22|23|24)\s*k\b|\bguld\b|\b(585|750)\b`) — since 2026-12-13 not when the title says plated or gilded (`förgyll`, `pläter`, `doublé`, `gold filled`, `GP`/`GF`, `vermeil`), and not when the gold is only the clasp (`lås av/i …`); watches never):
 
 | Condition | Level | Badge text |
 |---|---|---|
@@ -360,7 +360,7 @@ A live-shaped simulation of 55 items (2 spelling errors, 1 gold item without wei
 - In the statistics, false-alarm shares are judged on a "Totalt" row over the weeks shown. Below 30 decisions it says "för lite data" and is never red. The weekly cells are plain numbers.
 
 **Särskrivning (same day).** "ARMBAND, 18k vit guld" passed, because "vit" and "guld" are both known words.
-- A pair step runs before the single-word check (`checkPairs` in `modules/consensus-spellcheck.js`). Two neighbouring words with only spaces between them are joined. If the pair is on the curated list (`COMPOUNDS`: vit/gul/röd/rosé guld, sterling silver, ny silver, berg kristall, sötvattens pärla, pärle mor, valnöts/mahogny fanér), it is a red "Särskrivning" with a one-click fix that keeps the first word's case.
+- A pair step runs before the single-word check (`checkPairs` in `modules/consensus-spellcheck.js`). Two neighbouring words with only spaces between them are joined. If the pair is on the curated list (`COMPOUNDS` v2: vit/gul/röd/rosé guld, sterling silver, ny silver, berg kristall, sötvattens pärla, pärle mor, valnöts/mahogny fanér; from the generic log on 2026-12-13: kaffe koppar, total vikt, total längd), it is a red "Särskrivning" with a one-click fix that keeps the first word's case.
 - A missing hyphen in "vit och rödguld" (any of vit/gul/röd/rosé) is a red "Bindestreck saknas" → "vit- och rödguld". "vit och röd guld" gets one fix: "vit- och rödguld".
 - A generic rule logs, and never shows, any pair whose joined word is in at least 20 Swedish houses (`pub_pair_seen`). The most common pairs are listed in the statistics panel, to review after 2–3 weeks.
 - "Ordet är rätt" on a pair whitelists the pair, never its words. The edit page's own inline spellcheck runs the same pair step and follows the shared switch (cached `pubScanRules`).

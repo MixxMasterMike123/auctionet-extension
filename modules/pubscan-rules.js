@@ -93,8 +93,15 @@ const MAX_FEW_IMAGES = 3;
 export const isPhotoIssue = i => i.kind === 'images' || i.id === 'stamp_photo';
 
 // Gold that should carry its weight (watches excluded: the case weight is not the point).
+// Not plating or gilding ("mässing och 24K förgyllning", "18K GP"), and not a
+// clasp alone ("COLLIER, odlade pärlor, lås av 18K guld"): the weight of those
+// tells a bidder nothing about the gold.
+const PLATED_RE = /förgyll|pläter|doubl[ée]|gold[- ]?filled|\bG\.?[PF]\b|vermeil/i;
+const CLASP_RE = /\blås(?:et)?\s+(?:av|i)\s+[^,;]*/gi;
 function goldIn(title, category, kind) {
-  return GOLD_RE.test(`${title} ${category || ''}`) || ((kind === 'jewellery' || kind === 'coins') && GOLD_WORD_RE.test(title));
+  if (PLATED_RE.test(title)) return false;
+  const t = String(title).replace(CLASP_RE, ' ');
+  return GOLD_RE.test(`${t} ${category || ''}`) || ((kind === 'jewellery' || kind === 'coins') && GOLD_WORD_RE.test(t));
 }
 export function isGoldItem(title, category) {
   const t = String(title || '').replace(/^\d+\.\s*/, '');

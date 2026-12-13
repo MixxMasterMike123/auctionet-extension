@@ -1,31 +1,12 @@
 // modules/inline-brand-validator.js - Inline Brand Spell Checking with Tooltips
 // Real-time brand validation with in-field highlighting and correction tooltips
 
-import { SwedishSpellChecker, COMMON_MISSPELLINGS } from './swedish-spellchecker.js';
+import { SwedishSpellChecker } from './swedish-spellchecker.js';
 import { escapeHTML } from './core/html-escape.js';
 import { getSharedWhitelist, reportIgnoredWord } from './spellcheck-whitelist.js';
-import { checkPairs, tokenize, compoundList } from './consensus-spellcheck.js';
-import { matchCase, normalizeRules } from './pubscan-rules.js';
-import {
-  SPELLCHECK_MODEL,
-  SPELLCHECK_MAX_TOKENS,
-  SPELLCHECK_SYSTEM_PROMPT,
-  buildSpellcheckPrompt,
-  parseSpellcheckResponse
-} from './spellcheck-ai-prompt.js';
+import { matchCase, levelIssues, RED_SPELLING, PAIR_RULES } from './pubscan-rules.js';
 
 const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
-// The curated särskrivning pairs, same step as Publiceringskontroll (checkPairs):
-// the list the scanner uses (stored as pubScanCompounds when it loads the
-// dictionary) if it is newer than the bundled one. Rebuilt only on a new version.
-let pairDict = null;
-function pairDictFor(stored) {
-  const list = compoundList(stored);
-  if (!pairDict || pairDict.version !== list.version) {
-    pairDict = { version: list.version, dict: { compounds: list.map, sv: new Map() } };
-  }
-  return pairDict.dict;
-}
 // The edit page's estimate (kr), or null when none is entered yet.
 function editPageEstimate() {
   const el = document.querySelector('#item_current_auction_attributes_estimate');
@@ -35,16 +16,21 @@ function editPageEstimate() {
 // The ignore/whitelist key of an issue: a pair's collapsed lowercase form
 // ("vit guld"), whatever spaces it was written with; otherwise the word.
 const ignoreKeyOf = issue => issue.ignoreKey || (issue.originalBrand || '').toLowerCase();
+// The words as written in the field: the check collapses runs of spaces, so a
+// pair reported as "vit guld" may stand as "vit  guld" (never across a line).
+function exactText(text, found) {
+  const words = String(found || '').trim().split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const m = words.length ? new RegExp(`(?<![\\p{L}\\p{N}])${words.join('[ \\t\\u00a0]+')}(?![\\p{L}\\p{N}])`, 'iu').exec(text) : null;
+  return m ? m[0] : String(found || '');
+}
 
 export class InlineBrandValidator {
   constructor(brandValidationManager = null) {
     this.brandValidationManager = brandValidationManager;
-    this.swedishSpellChecker = new SwedishSpellChecker();
     this.activeTooltip = null;
     this.monitoredFields = new Map();
     this.debounceTimeout = null;
     this.ignoredTerms = new Set(); // Session-based ignore list
-    this.spellCache = new Map();       // text → {issues, timestamp}
     this.artistCache = new Map();      // artistName → {result, timestamp}
     this.cacheTTL = 30 * 60 * 1000;   // 30 minutes
   }
@@ -182,50 +168,24 @@ export class InlineBrandValidator {
     }
 
     try {
-      // Run brand validation, AI spellcheck and the shared-whitelist fetch in
-      // parallel for speed (the whitelist is cached 30 min after first load)
-      const apiManager = this.brandValidationManager?.apiManager;
-      const [brandIssues, aiSpellIssues, sharedWhitelist] = await Promise.all([
+      // Brand check, spelling (the same check as Publiceringskontroll, run by
+      // the background) and the shared-whitelist fetch in parallel (the
+      // whitelist is cached 30 min after first load).
+      const [brandIssues, spellIssues, sharedWhitelist] = await Promise.all([
         this.brandValidationManager.validateBrandsInContent(text, ''),
-        this.checkSpellingWithAI(text, type, apiManager),
+        this.checkSpelling(text),
         getSharedWhitelist()
       ]);
 
-      const allIssues = [...brandIssues];
+      const allIssues = [...brandIssues, ...spellIssues];
 
-      // Add AI spellcheck results
-      if (aiSpellIssues && aiSpellIssues.length > 0) {
-        allIssues.push(...aiSpellIssues);
-      }
-
-      // Also add dictionary-based Swedish spell checking as a fast fallback
-      const spellingErrors = this.swedishSpellChecker.validateSwedishSpelling(text);
-      allIssues.push(...spellingErrors.map(error => ({
-        originalBrand: error.originalWord,
-        suggestedBrand: error.suggestedWord,
-        confidence: error.confidence,
-        category: error.category,
-        source: error.source,
-        type: 'spelling',
-        displayCategory: this.swedishSpellChecker.getCategoryDisplayName(error.category)
-      })));
-
-      // Check common abbreviation and word misspellings (handles periods, short words)
-      const abbrErrors = this.checkCommonMisspellings(text);
-      allIssues.push(...abbrErrors);
-
-      // Särskrivning ("vit guld" → vitguld) and a missing hyphen ("vit och rödguld").
-      // Approved pairs are passed in, so an approved "vit och röd guld" also
-      // approves its inner "röd guld" (as in Publiceringskontroll).
-      allIssues.push(...await this.checkSplitCompounds(text, { has: w => sharedWhitelist.has(w) || this.ignoredTerms.has(w) }));
-
-      // Mark type for fuzzy/AI issues that don't have one
+      // Mark type for brand issues that don't have one
       allIssues.forEach(issue => {
         if (!issue.type) issue.type = 'brand';
         if (!issue.displayCategory) issue.displayCategory = 'märke';
       });
 
-      // Deduplicate: if AI and dictionary found the same word, prefer AI (higher confidence)
+      // Deduplicate: a word both checks found is shown once (higher confidence wins)
       const deduped = this.deduplicateIssues(allIssues);
 
       // Filter out ignored terms and false positives
@@ -236,31 +196,32 @@ export class InlineBrandValidator {
         }
 
         // Shared learned whitelist (Cloudflare D1): words employees have
-        // dismissed as correct never flag again — for anyone, from any source
-        // (AI, dictionary, brand fuzzy-match, abbreviations).
+        // dismissed as correct never flag again — for anyone, from any check.
+        // (The spelling check applies it too; this also covers a word
+        // approved here a moment ago.)
         if (sharedWhitelist.has(key)) {
           return false;
         }
 
-        // Same static guards as the publication scanner, so both surfaces
-        // give the same verdict: known-valid words never flag, and a
-        // triple-letter "correction" (glassservis) is always bogus.
+        // Spelling is decided by the shared check alone, so the page shows
+        // exactly what Publiceringskontroll does. The guards below are for
+        // brand matches.
+        if (issue.source === 'shared_spellcheck' || issue.source === 'split_compound') return true;
+
+        // Known-valid words never flag, and a triple-letter "correction"
+        // (glassservis) is always bogus.
         if (SAFE_WORDS.has(key)) return false;
         if (/(.)\1\1/.test((issue.suggestedBrand || '').toLowerCase())) return false;
 
-        // Only apply proper-name filtering to dictionary/brand results, NOT AI spellcheck results.
-        // The AI prompt already excludes proper names — if AI flags it, trust the AI.
-        if (issue.source !== 'ai_spellcheck') {
-          if (this.isLikelyProperName(issue.originalBrand, text)) {
-            if ((issue.confidence || 0) < 0.95) {
-              return false;
-            }
-          }
-
-          if (this.differOnlyInDiacritics(issue.originalBrand, issue.suggestedBrand) &&
-              this.isLikelyProperName(issue.originalBrand, text)) {
+        if (this.isLikelyProperName(issue.originalBrand, text)) {
+          if ((issue.confidence || 0) < 0.95) {
             return false;
           }
+        }
+
+        if (this.differOnlyInDiacritics(issue.originalBrand, issue.suggestedBrand) &&
+            this.isLikelyProperName(issue.originalBrand, text)) {
+          return false;
         }
 
         // Filter if the artist field already contains this name
@@ -285,130 +246,46 @@ export class InlineBrandValidator {
     }
   }
 
-  // AI-powered general spellcheck for title/description fields
-  async checkSpellingWithAI(text, fieldType, apiManager) {
-    if (!apiManager || !apiManager.apiKey) {
-      return [];
-    }
-    if (text.length < 5) return [];
-
-    // Check cache — skip API call if same text was checked recently
-    const cacheKey = `${fieldType}:${text.trim()}`;
-    const cached = this.spellCache.get(cacheKey);
-    if (cached && (Date.now() - cached.timestamp) < this.cacheTTL) {
-      return cached.issues;
-    }
-
-    const fieldLabel = fieldType === 'title' ? 'titel' : fieldType === 'condition' ? 'konditionsrapport' : 'beskrivning';
-    const prompt = buildSpellcheckPrompt(text, fieldLabel);
-
+  // Spelling: the same check as Publiceringskontroll, run by the background
+  // (dictionary from Auctionet's listings, LanguageTool when its answer can
+  // change the verdict, the shared approved and rejected lists, särskrivning).
+  // Only what is red there is marked here, under the same rule switches.
+  async checkSpelling(text) {
+    let resp = null;
     try {
-      const response = await new Promise((resolve, reject) => {
-        chrome.runtime.sendMessage({
-          type: 'anthropic-fetch',
-          body: {
-            model: SPELLCHECK_MODEL,
-            max_tokens: SPELLCHECK_MAX_TOKENS,
-            temperature: 0,
-            system: SPELLCHECK_SYSTEM_PROMPT,
-            messages: [{ role: 'user', content: prompt }]
-          }
-        }, (response) => {
-          if (chrome.runtime.lastError) {
-            reject(new Error(chrome.runtime.lastError.message));
-          } else if (response?.success) {
-            resolve(response);
-          } else {
-            reject(new Error('Spellcheck AI call failed'));
-          }
-        });
+      resp = await chrome.runtime.sendMessage({
+        type: 'spellcheck-fields',
+        fields: [text],
+        artist: document.querySelector('#item_artist_name_sv')?.value || '',
       });
-
-      if (response.success && response.data?.content?.[0]?.text) {
-        const responseText = response.data.content[0].text.trim();
-        // Only cache when the reply actually carried an issues array (a
-        // malformed reply is not cached, same as before the refactor).
-        if (/"issues"\s*:\s*\[/.test(responseText)) {
-          const issues = parseSpellcheckResponse(responseText, 0.8)
-            .map(issue => ({
-              originalBrand: issue.original,
-              suggestedBrand: issue.corrected,
-              confidence: issue.confidence,
-              type: 'spelling',
-              source: 'ai_spellcheck',
-              displayCategory: 'stavning'
-            }));
-          this.spellCache.set(cacheKey, { issues, timestamp: Date.now() });
-          return issues;
-        }
-      }
-    } catch (error) {
-      // Silently fail — dictionary and common misspellings still work as fallback
+    } catch (e) {
+      return []; // extension reloaded: no verdict
     }
-
-    return [];
-  }
-
-  // Särskrivning: the same pair step as Publiceringskontroll, so both surfaces
-  // agree. Follows the shared switch (GET /config, cached by the dashboard card
-  // as pubScanRules): off, or on from an estimate — this item's estimate when
-  // one is entered, else on. If the cache cannot be read the rule stays on.
-  // `originalBrand` is the exact text in the field (two spaces, a tab or a
-  // no-break space included), so "Rätta" finds and replaces it; `ignoreKey`
-  // is the collapsed pair used for "Rätt ord ✓" and the whitelist.
-  async checkSplitCompounds(text, whitelist = new Set()) {
-    let st = {};
+    if (!resp?.success || !Array.isArray(resp.issues)) return [];
+    let rules = null;
     try {
-      st = await chrome.storage.local.get(['pubScanRules', 'pubScanCompounds']);
-    } catch (e) { /* storage unavailable: rule on, bundled pair list */ }
-    const from = normalizeRules(st.pubScanRules).split_compound;
-    if (from === false) return [];
-    const est = editPageEstimate();
-    if (from > 0 && est !== null && est < from) return [];
-    return checkPairs(text, tokenize(text), pairDictFor(st.pubScanCompounds), { whitelist }).flags.map(f => {
-      const found = text.slice(f.start, f.end);
-      return {
-        originalBrand: found,
-        suggestedBrand: matchCase(found, f.correction),
-        ignoreKey: f.word,
-        confidence: 0.95,
-        category: 'spelling',
-        source: 'split_compound',
-        type: 'spelling',
-        displayCategory: f.rule === 'compound_hyphen' ? 'bindestreck saknas' : 'särskrivning',
-      };
-    });
-  }
-
-  // Check for common misspellings including abbreviations with periods
-  checkCommonMisspellings(text) {
-    const misspellingMap = COMMON_MISSPELLINGS;
-    const issues = [];
-    const lowerText = text.toLowerCase();
-
-    for (const [wrong, correct] of Object.entries(misspellingMap)) {
-      const escapedWrong = wrong.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      // For period-ending abbreviations: match word + period, followed by space/end
-      // For regular words: use word boundaries
-      const hasPeriod = wrong.endsWith('.');
-      const regex = hasPeriod
-        ? new RegExp(`(?:^|[\\s,;("'])${escapedWrong}(?=[\\s,;)'"!?]|$)`, 'gi')
-        : new RegExp(`(?:^|[\\s,;("'])${escapedWrong}(?=[\\s,;.)'"!?]|$)`, 'gi');
-      const match = regex.exec(lowerText);
-      if (match) {
-        const matchedText = match[0].replace(/^[\s,;("']+/, '');
-        issues.push({
-          originalBrand: matchedText,
-          suggestedBrand: correct,
+      rules = (await chrome.storage.local.get('pubScanRules')).pubScanRules;
+    } catch (e) { /* storage unavailable: default switches */ }
+    // No estimate entered yet: särskrivning stays on (its value bar cannot apply).
+    const estimate = editPageEstimate() ?? Number.MAX_SAFE_INTEGER;
+    return levelIssues({ issues: resp.issues, estimate }, rules)
+      .filter(i => i.level === 'block' && RED_SPELLING.has(i.id))
+      .map(i => {
+        const found = exactText(text, i.found);
+        const pair = !!PAIR_RULES[i.id];
+        return {
+          originalBrand: found,
+          suggestedBrand: i.suggestion ? matchCase(found, i.suggestion) : '',
+          ignoreKey: i.word,
           confidence: 0.95,
           category: 'spelling',
-          source: 'common_misspellings',
+          source: pair ? 'split_compound' : 'shared_spellcheck',
+          curated: !!i.curated,
           type: 'spelling',
-          displayCategory: 'stavning'
-        });
-      }
-    }
-    return issues;
+          displayCategory: i.id === 'compound_hyphen' ? 'bindestreck saknas' : pair ? 'särskrivning'
+            : i.id === 'spell_format' ? 'mellanslag saknas' : 'stavning',
+        };
+      });
   }
 
   // Remove duplicate issues (prefer higher confidence). Spaces are collapsed in
@@ -646,23 +523,22 @@ Om korrekt: {"corrected":null}`;
       // whitelist is per-word), labelled like the dashboard's ✓ chip. A
       // särskrivning pair is the exception: it is learned as the pair
       // ("vit guld"), never as its single words.
-      const curated = issue.source === 'common_misspellings' ||
-                      issue.source === 'swedish_dictionary';
+      const curated = !!issue.curated;
       const learnable = !curated && (issue.source === 'split_compound' || !/\s/.test(issue.originalBrand.trim()));
 
       notification.innerHTML = `
         <span class="brand-notif-text">
-          <strong>${escapeHTML(issue.originalBrand)}</strong> → <strong>${escapeHTML(issue.suggestedBrand)}</strong>
+          <strong>${escapeHTML(issue.originalBrand)}</strong>${issue.suggestedBrand ? ` → <strong>${escapeHTML(issue.suggestedBrand)}</strong>` : ''}
           <span class="brand-notif-meta">(${confidence}%, ${escapeHTML(categoryText)})</span>
         </span>
         <span class="brand-notif-actions">
-          <button class="brand-notif-fix" type="button">Rätta</button>
+          ${issue.suggestedBrand ? '<button class="brand-notif-fix" type="button">Rätta</button>' : ''}
           <button class="brand-notif-ignore" type="button" title="${learnable ? 'Rätt ord — lägg till i ordlistan' : 'Dölj tills sidan laddas om'}">${learnable ? 'Rätt ord ✓' : 'Ignorera'}</button>
         </span>
       `;
 
       const fixBtn = notification.querySelector('.brand-notif-fix');
-      fixBtn.addEventListener('click', (e) => {
+      fixBtn?.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.applyCorrection(field, issue.originalBrand, issue.suggestedBrand);
@@ -741,12 +617,12 @@ Om korrekt: {"corrected":null}`;
       </div>
       <div class="tooltip-content">
         <div class="correction-text">
-          "${escapeHTML(original)}" → föreslår "<strong>${escapeHTML(suggested)}</strong>" 
+          "${escapeHTML(original)}"${suggested ? ` → föreslår "<strong>${escapeHTML(suggested)}</strong>"` : ' – inget förslag finns'}
           <br><small>(${confidence}% säkerhet, ${escapeHTML(categoryText)})</small>
         </div>
-        <button class="correction-button">
+        ${suggested ? `<button class="correction-button">
           Uppdatera
-        </button>
+        </button>` : ''}
       </div>
     `;
 
@@ -770,7 +646,7 @@ Om korrekt: {"corrected":null}`;
 
     // Inline onclick is blocked by CSP — wire handlers here
     tooltip.querySelector('.tooltip-close').addEventListener('click', () => tooltip.remove());
-    tooltip.querySelector('.correction-button').addEventListener('click', () => {
+    tooltip.querySelector('.correction-button')?.addEventListener('click', () => {
       this.applyCorrection(field, original, suggested);
       this.hideTooltip();
     });
