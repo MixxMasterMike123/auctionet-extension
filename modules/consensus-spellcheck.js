@@ -190,7 +190,7 @@ function caseOf(raw) {
 //     that from the open one closes nothing: it opens anew if a word follows.
 //     (Real inscriptions run past 80 characters: "År 1899 den 20 Dec. blef …".)
 const QUOTE_MAX = 120;
-function quotedRanges(text) {
+export function quotedRanges(text) {
   const ranges = [];
   const re = /["”“„«»\n]/g;
   let open = -1, m;
@@ -466,7 +466,14 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
     // run straight into a number (längd18). Hyphen/& joins are legitimate.
     const dotGlue = /\p{L}{2,}\.\p{L}{2,}/u.test(w) && !/[-'’&]/.test(w);
     if (dotGlue || digitGlue) {
-      add({ word: w, correction: w.replace(/\./g, '. ').replace(/(\p{L})(\p{N})/u, '$1 $2').replace(/(\p{N})(\p{L})/u, '$1 $2'), kind: 'formatting', reason: 'glued', raw: tok.raw });
+      // Built from the token as written, so "cm.Bredd" → "cm. Bredd" keeps its
+      // capital; a century runs on with a hyphen ("1800talet" → "1800-talet").
+      // NFC like `w`: a decomposed accent (e + U+0301) must not sit between
+      // the letter and the number the space goes between.
+      const raw = tok.raw, cased = raw.normalize('NFC');
+      const correction = /^\p{N}+tal/u.test(w) ? cased.replace(/^(\p{N}+)/u, '$1-')
+        : cased.replace(/\./g, '. ').replace(/(\p{L})(\p{N})/u, '$1 $2').replace(/(\p{N})(\p{L})/u, '$1 $2');
+      add({ word: w, correction, kind: 'formatting', reason: 'glued', raw });
     }
   });
 

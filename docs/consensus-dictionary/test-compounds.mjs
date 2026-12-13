@@ -221,6 +221,26 @@ await test('swap keeps the case: "Vit guld" → "Vitguld"', () => {
   assert.equal(matchCase(hit.found, 'vitguld'), 'Vitguld');
 });
 
+console.log('Search word (title\'s first word)');
+{
+  const { inSearchWord } = await import('../../modules/pubscan-rules.js');
+  const grey = (raw, fields) => spellIssue({ word: raw.toLowerCase(), correction: '', kind: 'check', raw }, fields);
+  await test('a grey word blocks only as the title\'s first word (also after a lot number)', () => {
+    assert.equal(grey('PRIVATBANKSEDEL', ['PRIVATBANKSEDEL, 100 kronor.']).level, 'block');
+    assert.equal(grey('PRIVATBANKSEDEL', ['12. PRIVATBANKSEDEL, 100 kronor.']).level, 'block');
+    assert.equal(grey('Westerbottens', ['SEDEL, Westerbottens Bank.']).level, 'info');
+    assert.equal(grey('Mönstrad', ['', 'Mönstrad glasyr.']).level, 'info');
+    const lv = levelIssues({ estimate: 500, issues: [grey('PRIVATBANKSEDEL', ['PRIVATBANKSEDEL, 100 kronor.']), grey('Westerbottens', ['SEDEL, Westerbottens Bank.'])] });
+    assert.deepEqual(lv.map(i => i.level), ['block', 'info']);
+  });
+  await test('a red word in the search word is marked as such; a stored issue qualifies from its context', () => {
+    const red = spellIssue({ word: 'rullbansspelare', correction: 'rullbandspelare', kind: 'spelling', raw: 'RULLBANSSPELARE' }, ['RULLBANSSPELARE, Sony TC 399.']);
+    assert.ok(inSearchWord(red));
+    assert.ok(inSearchWord({ kind: 'spelling', context: { field: 'title', before: '', cutBefore: false } }));
+    assert.ok(!inSearchWord({ kind: 'spelling', context: { field: 'title', before: 'SKÅL, ', cutBefore: false } }));
+  });
+}
+
 console.log('Edit page (inline checker, mocked chrome/document)');
 const page = { storage: {}, estimate: null, sent: [], whitelist: new Set() };
 const { SwedishSpellChecker } = await import('../../modules/swedish-spellchecker.js');

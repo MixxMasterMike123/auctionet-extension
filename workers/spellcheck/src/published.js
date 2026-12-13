@@ -79,7 +79,8 @@ export function normaliseLot(it) {
 }
 
 // The text LanguageTool gets: checkSpellingLanguageTool's own cleaning.
-const ltText = text => String(text || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+// Only real tags go: htmlToText has decoded "&lt;20 cm", which is text.
+const ltText = text => String(text || '').replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/\s+/g, ' ').trim();
 const utf8Len = s => new TextEncoder().encode(s).length;
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -338,7 +339,8 @@ function evaluate(lot, ctx, words) {
   const issues = levelIssues({ estimate: lot.estimate, imageCount: null, issues: flags.map(f => spellIssue(f, fields)) }, ctx.rules);
   return {
     red: issues.filter(i => i.level === 'block' && i.kind === 'spelling').map(storedIssue),
-    grey: issues.filter(i => i.id === 'spell_kontrollera').map(storedIssue),
+    // A grey word in the search word (title's first word) blocks: it is in `red`.
+    grey: issues.filter(i => i.id === 'spell_kontrollera' && i.level !== 'block').map(storedIssue),
     checked: words !== null,
   };
 }

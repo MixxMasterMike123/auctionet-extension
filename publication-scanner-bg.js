@@ -357,6 +357,8 @@ function spellFingerprint(dict, dictMap) {
 // word. So when the chain gives the same flags with "the confirmer rejects
 // every word" as with "it rejects none", its answer cannot change anything and
 // it is not asked: no request, and nothing to fail.
+// An HTML tag starts with a letter or "/": "Mått <20 cm … >5 cm" is text.
+const TAG_RE = /<\/?[a-z][^>]*>/gi;
 const CONFIRMER_ALL = { has: () => true };
 const CONFIRMER_NONE = { has: () => false };
 async function consensusSpellcheck(fields, artist, itemId, dictMap) {
@@ -364,7 +366,7 @@ async function consensusSpellcheck(fields, artist, itemId, dictMap) {
   if (!d) return null;
   const clean = fields
     .filter(Boolean)
-    .map(f => String(f).replace(/<[^>]*>/g, ' ').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').trim())
+    .map(f => String(f).replace(TAG_RE, ' ').replace(/[ \t\r]+/g, ' ').replace(/ *\n */g, '\n').trim())
     .filter(Boolean)
     .join('\n');
   const opts = {
@@ -391,7 +393,11 @@ async function consensusSpellcheck(fields, artist, itemId, dictMap) {
 // { ok, issues } with the queue scan's verdict (spellIssue objects plus `found`,
 // the words as written), or null when the dictionary is unavailable. `ok`
 // false: the confirmer failed, so only the flags that need no confirmer are in.
+let dictRefresh = null;
 export async function spellcheckFields({ fields, artist = '' }) {
+  // Not awaited: this check uses the dictionary it has; a newer one is ready
+  // for the next (refreshConsensusDict looks at most every 12 h).
+  dictRefresh ??= refreshConsensusDict().catch(() => {}).finally(() => { dictRefresh = null; });
   const dictMap = await loadMisspellingsMap();
   await loadLearnedWhitelist();
   const res = await consensusSpellcheck(fields, artist, null, dictMap);
@@ -444,12 +450,18 @@ async function getConfirmerWords(itemId, text) {
 // so the confirmer's requests go out at least 3 s apart (queue scan, rechecks
 // and the edit pages share the turn).
 const LT_GAP_MS = 3000;
-let ltNextAt = 0;
+const LT_BACKOFF_MS = 30000;
+let ltNextAt = 0, ltBackoffUntil = 0;
 async function languageToolTurn() {
-  const now = Date.now();
-  const at = Math.max(now, ltNextAt);
-  ltNextAt = at + LT_GAP_MS;
-  if (at > now) await new Promise(res => setTimeout(res, at - now));
+  for (;;) {
+    const now = Date.now();
+    const at = Math.max(now, ltNextAt);
+    ltNextAt = at + LT_GAP_MS;
+    if (at > now) await new Promise(res => setTimeout(res, at - now));
+    // A 429 while this request waited: queue again, behind the back-off and
+    // still 3 s apart, rather than all firing the moment it ends.
+    if (Date.now() >= ltBackoffUntil) return;
+  }
 }
 
 // ─── Legacy spellcheck (fallback when the consensus dictionary is missing) ──
@@ -610,7 +622,7 @@ async function checkSpellingAI(text) {
   if (!text || text.length < 5) return [];
 
   // Strip HTML tags and collapse whitespace
-  const cleanText = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanText = text.replace(TAG_RE, ' ').replace(/\s+/g, ' ').trim();
   if (cleanText.length < 5) return [];
 
   let data;
@@ -631,6 +643,8 @@ async function checkSpellingAI(text) {
   }
 
   const responseText = data?.content?.find?.(b => b?.type === 'text')?.text || '';
+  // A cut-off or malformed reply must not be cached as "no errors".
+  if (!/"issues"\s*:\s*\[[\s\S]*\]/.test(responseText)) throw new Error('Haiku reply has no issues list');
   return parseSpellcheckResponse(responseText).map(issue => ({
     word: issue.original,
     correction: issue.corrected
@@ -687,7 +701,7 @@ async function checkSpellingLanguageTool(text, { allRejected = false } = {}) {
   if (!text || text.length < 5) return [];
 
   // Strip HTML tags and collapse whitespace
-  const cleanText = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const cleanText = text.replace(TAG_RE, ' ').replace(/\s+/g, ' ').trim();
   if (cleanText.length < 5) return [];
 
   try {
@@ -716,6 +730,11 @@ async function checkSpellingLanguageTool(text, { allRejected = false } = {}) {
 
     if (!response.ok) {
       console.warn(`[PubScanBG] LanguageTool HTTP ${response.status}`);
+      // Rate-limited: every request, also those already waiting, holds back half a minute.
+      if (response.status === 429) {
+        ltBackoffUntil = Date.now() + LT_BACKOFF_MS;
+        ltNextAt = Math.max(ltNextAt, ltBackoffUntil);
+      }
       return null; // failure — callers must not cache this as "no errors"
     }
 
@@ -801,6 +820,7 @@ let learnedWhitelist = null;        // Set<string> of lowercase words
 let learnedRejected = null;         // Set<string> of lowercase words confirmed as misspellings
 let learnedWhitelistFetchedAt = 0;
 const WHITELIST_TTL_MS = 30 * 60 * 1000;
+const WHITELIST_RETRY_MS = 2 * 60 * 1000;
 
 const PUB_SCAN_LOCAL_WHITELIST_KEY = 'pubScanLocalWhitelist'; // { word: true }
 
@@ -830,11 +850,12 @@ async function loadLearnedWhitelist(force = false) {
   if (shared) {
     learnedWhitelist = new Set([...shared, ...localWords]);
     learnedWhitelistFetchedAt = Date.now();
-  } else if (learnedWhitelist) {
-    // Backend unreachable: keep the shared words we had, add the local ones.
-    for (const w of localWords) learnedWhitelist.add(w);
   } else {
-    learnedWhitelist = new Set(localWords);
+    // Backend unreachable: keep the shared words we had (if any), add the local
+    // ones, and ask again in 2 minutes rather than on every check.
+    if (learnedWhitelist) for (const w of localWords) learnedWhitelist.add(w);
+    else learnedWhitelist = new Set(localWords);
+    learnedWhitelistFetchedAt = Date.now() - WHITELIST_TTL_MS + WHITELIST_RETRY_MS;
   }
   return learnedWhitelist;
 }
@@ -1183,8 +1204,8 @@ async function recheckStickyEntry(entry, dictMap, now = Date.now()) {
     if (consensus) {
       // Transient confirmer failure: leave the sticky entry untouched.
       if (!consensus.ok) return 'unchecked';
-      // Sticky rows are the red tier only ("Kontrollera" never becomes sticky).
-      spellingErrors = consensus.flags.filter(f => f.kind !== 'check');
+      // Sticky rows are what blocks: red words, and a grey word in the search word.
+      spellingErrors = consensus.flags.filter(f => spellIssue(f, stickyFields).level === 'block');
     } else {
       const { errors: checkerErrors, cacheable } = await runSpellcheck(combinedText);
       // Transient checker failure: leave the sticky entry untouched rather than

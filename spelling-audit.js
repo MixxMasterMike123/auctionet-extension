@@ -1,5 +1,5 @@
 import { htmlToText, splitArtistTitle } from './modules/lot-text.js';
-import { levelIssues, RED_SPELLING } from './modules/pubscan-rules.js';
+import { levelIssues, RED_SPELLING, inSearchWord } from './modules/pubscan-rules.js';
 import { BrandValidationManager } from './modules/brand-validation-manager.js';
 import { getSharedWhitelist } from './modules/spellcheck-whitelist.js';
 
@@ -61,7 +61,7 @@ async function sharedSpelling(item, rules) {
   if (!resp.ok) spellStats.unchecked++;
   const estimate = Number.isFinite(item.estimate) ? Math.round(item.estimate) : 0;
   return levelIssues({ issues: resp.issues, estimate }, rules)
-    .filter(i => i.level === 'block' && RED_SPELLING.has(i.id))
+    .filter(i => i.level === 'block' && (RED_SPELLING.has(i.id) || inSearchWord(i)))
     .map(i => {
       const found = String(i.found || i.word);
       const at = fields.findIndex(f => f.toLowerCase().includes(found.toLowerCase()));

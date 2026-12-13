@@ -4,7 +4,8 @@
 import { SwedishSpellChecker } from './swedish-spellchecker.js';
 import { escapeHTML } from './core/html-escape.js';
 import { getSharedWhitelist, reportIgnoredWord } from './spellcheck-whitelist.js';
-import { matchCase, levelIssues, RED_SPELLING, PAIR_RULES } from './pubscan-rules.js';
+import { matchCase, levelIssues, RED_SPELLING, PAIR_RULES, inSearchWord } from './pubscan-rules.js';
+import { quotedRanges } from './consensus-spellcheck.js';
 
 const SAFE_WORDS = SwedishSpellChecker.getSafeWordsSet();
 // The edit page's estimate (kr), or null when none is entered yet.
@@ -173,9 +174,12 @@ export class InlineBrandValidator {
       // whitelist is cached 30 min after first load).
       const [brandIssues, spellIssues, sharedWhitelist] = await Promise.all([
         this.brandValidationManager.validateBrandsInContent(text, ''),
-        this.checkSpelling(text),
+        this.checkSpelling(text, type),
         getSharedWhitelist()
       ]);
+      // The field changed while the check ran (it can wait for LanguageTool):
+      // this result is for old text, and the newer check shows its own.
+      if (field.value !== text) return;
 
       const allIssues = [...brandIssues, ...spellIssues];
 
@@ -250,12 +254,15 @@ export class InlineBrandValidator {
   // (dictionary from Auctionet's listings, LanguageTool when its answer can
   // change the verdict, the shared approved and rejected lists, särskrivning).
   // Only what is red there is marked here, under the same rule switches.
-  async checkSpelling(text) {
+  async checkSpelling(text, type = 'description') {
+    // The field's place in [title, description, condition], so the check knows
+    // whether the first word is the title's search word.
+    const fields = type === 'title' ? [text] : type === 'condition' ? ['', '', text] : ['', text];
     let resp = null;
     try {
       resp = await chrome.runtime.sendMessage({
         type: 'spellcheck-fields',
-        fields: [text],
+        fields,
         artist: document.querySelector('#item_artist_name_sv')?.value || '',
       });
     } catch (e) {
@@ -269,10 +276,12 @@ export class InlineBrandValidator {
     // No estimate entered yet: särskrivning stays on (its value bar cannot apply).
     const estimate = editPageEstimate() ?? Number.MAX_SAFE_INTEGER;
     return levelIssues({ issues: resp.issues, estimate }, rules)
-      .filter(i => i.level === 'block' && RED_SPELLING.has(i.id))
+      // Red, and a grey word in the title's search word (it blocks there too).
+      .filter(i => i.level === 'block' && (RED_SPELLING.has(i.id) || inSearchWord(i)))
       .map(i => {
         const found = exactText(text, i.found);
         const pair = !!PAIR_RULES[i.id];
+        const search = inSearchWord(i);
         return {
           originalBrand: found,
           suggestedBrand: i.suggestion ? matchCase(found, i.suggestion) : '',
@@ -282,7 +291,8 @@ export class InlineBrandValidator {
           source: pair ? 'split_compound' : 'shared_spellcheck',
           curated: !!i.curated,
           type: 'spelling',
-          displayCategory: i.id === 'compound_hyphen' ? 'bindestreck saknas' : pair ? 'särskrivning'
+          displayCategory: search ? (i.id === 'spell_kontrollera' ? 'kontrollera sökordet' : 'stavfel i sökordet')
+            : i.id === 'compound_hyphen' ? 'bindestreck saknas' : pair ? 'särskrivning'
             : i.id === 'spell_format' ? 'mellanslag saknas' : 'stavning',
         };
       });
@@ -675,7 +685,17 @@ Om korrekt: {"corrected":null}`;
     const escaped = this.escapeRegex(original);
     const hasPeriod = original.endsWith('.');
     const regex = new RegExp(`(?<![\\p{L}\\p{N}\\p{M}])${escaped}${hasPeriod ? '' : '(?![\\p{L}\\p{N}\\p{M}])'}`, 'giu');
-    const correctedValue = currentValue.replace(regex, () => suggested); // literal: no $-patterns
+    // Each occurrence keeps its own case: `suggested` is cased like `original`,
+    // so the others get it case-neutral first ("Kompostion … kompostion" →
+    // "Komposition … komposition"). Quoted text (an inscription, a model name)
+    // is left as written, as the check never flags it.
+    const allCaps = t => t.length > 1 && t === t.toUpperCase() && t !== t.toLowerCase();
+    const neutral = allCaps(original) ? suggested.toLowerCase()
+      : /^\p{Lu}/u.test(original) ? suggested.charAt(0).toLowerCase() + suggested.slice(1) : suggested;
+    const quotes = quotedRanges(currentValue);
+    const correctedValue = currentValue.replace(regex, (m, offset) =>
+      quotes.some(([a, b]) => offset > a && offset < b) ? m
+        : m === original ? suggested : matchCase(m, neutral)); // literal: no $-patterns
     
     field.value = correctedValue;
     

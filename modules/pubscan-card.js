@@ -28,7 +28,7 @@
 // }
 
 import { escapeHTML } from './core/html-escape.js';
-import { worstLevel, isDone, itemKind, matchCase, isPhotoIssue, levelIssues, normalizeRules, presetOf, photoBar, RULE_PRESETS, DEFAULT_RULES, HIGH_VALUE, PAIR_RULES, RED_SPELLING } from './pubscan-rules.js';
+import { worstLevel, isDone, itemKind, matchCase, isPhotoIssue, levelIssues, normalizeRules, presetOf, photoBar, RULE_PRESETS, DEFAULT_RULES, HIGH_VALUE, PAIR_RULES, RED_SPELLING, inSearchWord } from './pubscan-rules.js';
 import { ICON, KIND_ICON } from './pubscan-icons.js';
 
 const K = {
@@ -468,6 +468,7 @@ export function createPubscanCard(container, deps) {
   // with errors (rank 0, publishedRows), red spelling, gold without weight,
   // other red text, short description from 3 000 kr, the rest. Then by value.
   function textRank(text) {
+    if (text.some(i => i.level === 'block' && inSearchWord(i))) return 0;
     const open = new Set(text.filter(i => i.level === 'block' || i.level === 'fix').map(i => i.id));
     if ([...open].some(id => RED_SPELLING.has(id))) return 1;
     if (open.has('gold_weight')) return 2;
@@ -513,9 +514,12 @@ export function createPubscanCard(container, deps) {
       .sort((a, b) => ends(a) - ends(b) || value(b) - value(a));
   }
 
-  // Ends within 24 h, or worth ≥ 3 000 kr: also at the very top of Att åtgärda.
-  // A sticky row without an end time qualifies by value only.
-  const urgentPublished = r => (r.item.estimate || 0) >= HIGH_VALUE || Date.parse(r.item.endsAt) - Date.now() < URGENT_MS;
+  // A spelling issue in the title's first word, the search word (not set aside
+  // with "Inte nu"): first in Att åtgärda, published or not (decision 2026-12-13).
+  const searchWordRow = r => r.issues.some(i => i.level === 'block' && inSearchWord(i));
+  // Ends within 24 h, worth ≥ 3 000 kr or a wrong search word: also at the very
+  // top of Att åtgärda. A sticky row without an end time qualifies by value only.
+  const urgentPublished = r => (r.item.estimate || 0) >= HIGH_VALUE || Date.parse(r.item.endsAt) - Date.now() < URGENT_MS || searchWordRow(r);
 
   function filterTab(all, tab, pub = publishedRows()) {
     const live = all.filter(r => !r.ignored);
@@ -529,7 +533,11 @@ export function createPubscanCard(container, deps) {
         // Once per tab: a lot published since the last queue scan is listed as published.
         const top = pub.filter(urgentPublished);
         const ids = new Set(top.map(r => Number(r.item.itemId)));
-        return [...top, ...byRank(todo.filter(r => !ids.has(Number(r.item.itemId))))];
+        const list = [...top, ...byRank(todo.filter(r => !ids.has(Number(r.item.itemId))))];
+        // A wrong search word goes first: soonest-ending, then by value.
+        const ends = r => Date.parse(r.item.endsAt) || Infinity;
+        const first = list.filter(searchWordRow).sort((a, b) => ends(a) - ends(b) || value(b) - value(a));
+        return [...first, ...list.filter(r => !searchWordRow(r))];
       }
       case 'photo': return live.filter(r => r.photoWorst).sort((a, b) => red(a) - red(b) || value(b) - value(a));
       case 'done': return byValue(live.filter(r => r.done));
@@ -853,7 +861,7 @@ export function createPubscanCard(container, deps) {
     const actionable = shown.filter(i => i.level !== 'info' && (i.kind !== 'spelling' || i.id === 'spell_unchecked'));
     const redWords = photo ? [] : shown.filter(i => i.kind === 'spelling' && i.level === 'block' && i.word);
     // Grey words of a "Klar" item live in Att åtgärda's "Ord att kontrollera" section.
-    const greyWords = photo || (r.done && !r.published) ? [] : shown.filter(i => i.id === 'spell_kontrollera');
+    const greyWords = photo || (r.done && !r.published) ? [] : shown.filter(i => i.id === 'spell_kontrollera' && i.level !== 'block');
     const state = r.published ? 'published' : r.ignored ? 'ignored' : item.error ? 'error'
       : photo ? r.photoWorst : r.done ? 'done' : r.worst;
     // Rules not active yet (and plain advice): one collapsed "ⓘ N tips", never a
@@ -909,7 +917,7 @@ export function createPubscanCard(container, deps) {
           ${badges ? `<div class="ext-pk-row__badges">${badges}${tipsToggle}</div>${tipsList}` : ''}
           ${redWords.map(i => wordCardHTML(i, item, i === firstRed)).join('')}
           ${skippedRed.map(i => `
-            <div class="ext-pk-skipped">${ICON.clock}<span>${esc(redLabel(i))}: ”${esc(i.context?.word || i.word)}” – inte nu</span>
+            <div class="ext-pk-skipped">${ICON.clock}<span>${esc(i.id === 'spell_kontrollera' ? 'Kontrollera' : redLabel(i))}: ”${esc(i.context?.word || i.word)}” – inte nu</span>
               <button type="button" class="ext-pk-btn ext-pk-btn--quiet" data-action="unskip" data-word="${esc(i.word)}">Visa</button></div>`).join('')}
           ${greyWords.length ? `
             <div class="ext-pk-check">
@@ -946,7 +954,9 @@ export function createPubscanCard(container, deps) {
     const key = wordKey(item.itemId, issue.word);
     const confirming = S.confirming === key;
     const where = ctx?.field ? ` i ${FIELD_SV[ctx.field]}` : '';
-    const label = grey ? `Kontrollera ordet${where}` : `${redLabel(issue)}${where}`;
+    const label = inSearchWord(issue)
+      ? (grey ? 'Kontrollera sökordet (titelns första ord)' : `${redLabel(issue)} i sökordet (titelns första ord)`)
+      : grey ? `Kontrollera ordet${where}` : `${redLabel(issue)}${where}`;
     // A word the shared list already marks as wrong cannot be approved again.
     const canConfirm = !format && (!grey || S.trusted) && S.sharedStatus.get(String(issue.word).toLowerCase()) !== 'rejected';
     const sentence = ctx

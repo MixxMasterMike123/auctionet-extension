@@ -93,14 +93,15 @@ const MAX_FEW_IMAGES = 3;
 export const isPhotoIssue = i => i.kind === 'images' || i.id === 'stamp_photo';
 
 // Gold that should carry its weight (watches excluded: the case weight is not the point).
-// Not plating or gilding ("mässing och 24K förgyllning", "18K GP"), and not a
-// clasp alone ("COLLIER, odlade pärlor, lås av 18K guld"): the weight of those
-// tells a bidder nothing about the gold.
-const PLATED_RE = /förgyll|pläter|doubl[ée]|gold[- ]?filled|\bG\.?[PF]\b|vermeil/i;
-const CLASP_RE = /\blås(?:et)?\s+(?:av|i)\s+[^,;]*/gi;
+// Plating or gilding ("mässing och 24K förgyllning", "18K GP") and a gold clasp
+// ("COLLIER, odlade pärlor, lås av 18K guld") are taken out of the title first:
+// their weight tells a bidder nothing. Gold mentioned anywhere else still counts
+// ("RING, 18K guld samt RING, förgyllt silver").
+const PLATED_RE = /(?:\b(?:8|9|14|18|20|21|22|23|24)\s*k\s*)?(?:\S*förgyll\S*|\S*pläter\S*|doublé|gold[- ]?filled|vermeil)(?:\s*(?:8|9|14|18|20|21|22|23|24)\s*k\b)?/gi;
+const KARAT_GP_RE = /\b(?:8|9|14|18|20|21|22|23|24)\s*[kK]\s*G[PF]\b/g;
+const CLASP_RE = /\blås(?:et)?\s+(?:(?:av|i)\s+)?(?:(?:8|9|14|18|20|21|22|23|24)\s*k\s*)?(?:\S*guld|585|750)\b/gi;
 function goldIn(title, category, kind) {
-  if (PLATED_RE.test(title)) return false;
-  const t = String(title).replace(CLASP_RE, ' ');
+  const t = String(title).replace(KARAT_GP_RE, ' ').replace(PLATED_RE, ' ').replace(CLASP_RE, ' ');
   return GOLD_RE.test(`${t} ${category || ''}`) || ((kind === 'jewellery' || kind === 'coins') && GOLD_WORD_RE.test(t));
 }
 export function isGoldItem(title, category) {
@@ -173,10 +174,16 @@ export function wordContext(fields, word) {
 
 // One consensus-chain flag → one issue. Red "Stavfel" (and missing spaces)
 // block; grey "Kontrollera" is info and never blocks (decision 2026-12-12).
+// The title's first word is the object word buyers search for ("RULLBANDSPELARE,
+// Sony TC 399."): a spelling issue there blocks and goes first, red or grey
+// (decision 2026-12-13). Read from the context, so stored issues qualify too.
+export const inSearchWord = i => i?.kind === 'spelling' && i.context?.field === 'title' && !i.context.cutBefore
+  && /^\s*(?:\d+\.\s*)?$/.test(i.context.before || '');
+
 export function spellIssue(flag, fields) {
   const tier = flag.kind === 'check' ? 'kontrollera' : flag.kind === 'formatting' ? 'format' : 'stavfel';
   const pair = PAIR_RULES[flag.rule];
-  return {
+  const issue = {
     id: pair ? flag.rule : tier === 'kontrollera' ? 'spell_kontrollera' : tier === 'format' ? 'spell_format' : 'spell_stavfel',
     kind: 'spelling',
     level: tier === 'kontrollera' ? 'info' : 'block',
@@ -187,6 +194,8 @@ export function spellIssue(flag, fields) {
     context: wordContext(fields, flag.raw || flag.word) || wordContext(fields, flag.word),
     text: pair ? `${pair}: "${flag.word}"` : tier === 'kontrollera' ? `Kontrollera "${flag.word}"` : tier === 'format' ? `Mellanslag saknas: "${flag.word}"` : `Stavfel: "${flag.word}"`,
   };
+  if (issue.level === 'info' && inSearchWord(issue)) issue.level = 'block';
+  return issue;
 }
 
 // Two-word rules from the consensus chain (checkPairs) and what they are called.
@@ -297,6 +306,7 @@ export function evaluateItem(d, spell = []) {
 function enforced(i, est, n, rules) {
   switch (i.id) {
     case 'spell_stavfel': case 'spell_format': case 'split_compound': case 'compound_hyphen': return 'block';
+    case 'spell_kontrollera': return inSearchWord(i) ? 'block' : 'info'; // grey blocks only in the search word
     case 'spell_unchecked': return 'fix'; // a failed check must never look clean
     case 'gold_weight': return ruleOn(rules, 'gold_weight', est) ? 'block' : 'info';
     // No description at all is the shortest description: same switch.
