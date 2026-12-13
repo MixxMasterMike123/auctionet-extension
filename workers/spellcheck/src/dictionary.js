@@ -11,7 +11,7 @@
 // history is crawled per leaf category as well (≈98 % coverage for SaS).
 // Tokenizer and "known" predicate are the extension's own module, so the
 // Worker and the extension split and judge words identically.
-import { tokenize, buildDictionary, isKnown, COMPOUNDS } from '../../../modules/consensus-spellcheck.js';
+import { tokenize, buildDictionary, checkText, COMPOUNDS } from '../../../modules/consensus-spellcheck.js';
 
 const API = 'https://auctionet.com/api/v2';
 export const UA = 'Stadsauktion-Sundsvall-spellcheck/1.0';
@@ -23,8 +23,16 @@ const FLUSH_ENTRIES = 60000;    // commit early if the aggregated map grows this
 const ROWS_PER_RUN = 40;        // open crawl rows read once per run
 const LOCAL_COMPANY = 48;       // Stadsauktion Sundsvall
 const SV_MIN_HOUSES = 2, FX_MIN_HOUSES = 3, LOCAL_MIN_LOTS = 2;
+// The build's sanity check asks what the check would do, not whether a word
+// is "known": with enough lots, common typos are used by many houses and are
+// caught by the neighbour step instead (diamater: 25 houses, 563× rarer than
+// diameter). With the confirmer rejecting the word, a control typo must be
+// flagged with its correction, and a control word must not be flagged at all.
+// Common words only: a rare control (pendyl, randskrift) sits near the 40× bar and
+// could refuse a build just because the counts moved.
 const CONTROL_KNOWN = ['slitage', 'diameter', 'komposition', 'remmare', 'passepartout', 'ädelstenar'];
-const CONTROL_UNKNOWN = ['slitag', 'kompostion', 'diamater'];
+const CONTROL_TYPOS = { slitag: 'slitage', kompostion: 'komposition', diamater: 'diameter', mänster: 'mönster', dimeter: 'diameter' };
+const controlFlag = (d, w) => checkText(`Skål med ${w} i mitten.`, d, { ltRejects: { has: x => x === w } }).find(f => f.word === w);
 const R2_LATEST = 'dictionary/latest.json';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -283,8 +291,14 @@ export async function compile(env, log, { force = false } = {}) {
     if (prev?.[k] && stats[k] < 0.9 * prev[k]) problems.push(`${k} ${stats[k]} < 90% of v${prev.version} (${prev[k]})`);
   }
   const d = buildDictionary(dict);
-  for (const w of CONTROL_KNOWN) if (!isKnown(d, w)) problems.push(`control word not known: ${w}`);
-  for (const w of CONTROL_UNKNOWN) if (isKnown(d, w)) problems.push(`typo became known: ${w}`);
+  for (const w of CONTROL_KNOWN) if (controlFlag(d, w)) problems.push(`control word flagged: ${w}`);
+  for (const [w, fix] of Object.entries(CONTROL_TYPOS)) {
+    const f = controlFlag(d, w);
+    if (!f) problems.push(`typo not caught: ${w}`);
+    else if (f.correction !== fix) problems.push(`typo ${w} → ${f.correction}, not ${fix}`);
+  }
+  const glued = checkText('Längd18 cm.', d, { ltRejects: { has: () => false } });
+  if (!glued.some(f => f.kind === 'formatting')) problems.push('missing space not caught: Längd18');
   const publish = force || problems.length === 0;
 
   const key = `dictionary/v${version}.json`;

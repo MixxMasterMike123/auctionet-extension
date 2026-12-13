@@ -13,6 +13,8 @@ export const THRESHOLDS = {
   SV_MIN: 3,            // houses for an sv word to count as known
   LOCAL_MIN: 5,         // own-house lots for a local word to count as known
   NEIGHBOUR_RATIO: 20,  // a distance-1 sv neighbour this many times more common marks a likely typo
+  TYPO_NEIGHBOUR_RATIO: 40, // step 6: a word many houses use is still a typo if a neighbour is this much more common.
+                            // On 480 000 lots real typos sit at 48–24 000×; valid rare words at 21–26× (randskrift, pendyl).
   FX_MIN: 3,            // houses for a foreign word to count as known
   FX_NEIGHBOUR_MIN: 50, // a lone fx word is not known if an sv distance-1 neighbour has this many uses
   FIX_MIN_COUNT: 50,    // one-click fix: suggestion needs at least this many uses…
@@ -56,7 +58,7 @@ export function compoundList(served) {
 
 // Bump when a change here can make an existing flag disappear: the scanner
 // does not count spelling issues as fixed across a version change.
-export const CHECK_VERSION = 2;
+export const CHECK_VERSION = 3; // 3: step 6 needs a 40× neighbour (was 20×)
 
 const LOWER_RE = /\p{Ll}/u;
 const UPPER_RE = /\p{Lu}/u;
@@ -407,7 +409,7 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
       // Step 6: shared typo that passes as known — needs LanguageTool agreement.
       if ([...w].length < 5 || nameLike || inFxRun(i) || ltRejects === null || !ltRejects.has(w)) return null;
       const nb = bestNeighbour1(d, w);
-      if (!nb || nb.occ < T.NEIGHBOUR_RATIO * Math.max(svOcc(d, w), 1)) return null;
+      if (!nb || nb.occ < T.TYPO_NEIGHBOUR_RATIO * Math.max(svOcc(d, w), 1)) return null;
       return { word: w, correction: nb.word, kind: fixKind(d, w, nb), reason: 'typo-neighbour', raw: tok.raw };
     }
 
@@ -450,8 +452,10 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
     const glued = /[-'’&.]/.test(w) || (DIGIT_RE.test(w) && LETTER_RE.test(w));
     if (!glued) { const f = judge(w, tok, i); if (f) add(f); return; }
 
-    // Glued token: known as a whole?
-    if (whitelist.has(w) || isKnown(d, w)) return;
+    // Glued token: known as a whole? A word run straight into a number
+    // (längd18) is a missing space however many houses write it.
+    const digitGlue = /^\p{L}{4,}\p{N}+$/u.test(w) || /^\p{N}+\p{L}{4,}$/u.test(w);
+    if (whitelist.has(w) || (!digitGlue && isKnown(d, w))) return;
     const parts = w.split(/[-'’&.]|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u).filter(p => letterCount(p) > 0);
     const wordParts = parts.filter(p => !DIGIT_RE.test(p));
     if (DIGIT_RE.test(w) && !wordParts.some(p => letterCount(p) >= 4)) return; // code-like (sb26sub, 18cm)
@@ -461,7 +465,6 @@ export function checkText(text, d, { artist = '', whitelist = new Set(), rejecte
     // real words (slitage.ej, cm.Höjd — not abbreviations like e.Kr) and a word
     // run straight into a number (längd18). Hyphen/& joins are legitimate.
     const dotGlue = /\p{L}{2,}\.\p{L}{2,}/u.test(w) && !/[-'’&]/.test(w);
-    const digitGlue = /^\p{L}{4,}\p{N}+$/u.test(w) || /^\p{N}+\p{L}{4,}$/u.test(w);
     if (dotGlue || digitGlue) {
       add({ word: w, correction: w.replace(/\./g, '. ').replace(/(\p{L})(\p{N})/u, '$1 $2').replace(/(\p{N})(\p{L})/u, '$1 $2'), kind: 'formatting', reason: 'glued', raw: tok.raw });
     }
