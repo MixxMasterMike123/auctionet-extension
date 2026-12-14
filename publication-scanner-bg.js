@@ -242,17 +242,36 @@ async function sendParseRequest(type, html) {
 
 // ─── HTML fetching ──────────────────────────────────────────────────
 
+// One admin page. A page that times out, fails on the network or answers 5xx
+// is tried once more after a second (a slow moment at Auctionet, a laptop
+// waking up); a 4xx is final. The 15 s limit covers the body too.
+const PAGE_TIMEOUT_MS = 15000;
 async function fetchPageHtml(path) {
   const url = path.startsWith('http') ? path : AUCTIONET_BASE + path;
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
-    const response = await fetch(url, {
-      credentials: 'include',
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
-    return response.text();
+    return await fetchPageOnce(url);
+  } catch (e) {
+    if (e.httpStatus && e.httpStatus < 500) throw e;
+    await new Promise(r => setTimeout(r, 1000));
+    return fetchPageOnce(url);
+  }
+}
+
+async function fetchPageOnce(url) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), PAGE_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, { credentials: 'include', signal: controller.signal });
+    if (!response.ok) {
+      const err = new Error(`HTTP ${response.status} for ${url}`);
+      err.httpStatus = response.status;
+      throw err;
+    }
+    return await response.text();
+  } catch (e) {
+    // The abort is a DOMException that logs as "[object DOMException]".
+    if (e?.name === 'AbortError') throw new Error(`No answer within ${PAGE_TIMEOUT_MS / 1000} s: ${url}`);
+    throw e;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -320,7 +339,8 @@ async function scanItemDeep(listItem, dictMap) {
       record.issues.push({ id: 'spell_unchecked', kind: 'spelling', level: 'fix', text: 'Stavningen kunde inte kontrolleras – försöker igen' });
     }
   } catch (e) {
-    console.error(`[PubScanBG] Failed to scan item ${listItem.itemId}:`, e);
+    // Shown on the card as "Kunde inte kontrolleras"; the next scan tries again.
+    console.warn(`[PubScanBG] Could not scan item ${listItem.itemId}: ${e?.message || e}`);
     record.error = 'Kunde inte kontrolleras';
     if (!listItem.hasImage) record.issues.push({ id: 'img_none', kind: 'images', level: 'block', text: 'Inga bilder' });
   }
@@ -1309,4 +1329,4 @@ export async function recheckStickyErrors() {
 
 export { PUB_SCAN_CACHE_KEY, PUB_SCAN_PROGRESS_KEY, PUB_SCAN_STICKY_KEY, PUB_SCAN_RESULT_VERSION };
 // Test hooks (docs/consensus-dictionary/smoke-scanner.mjs).
-export const __test = { scanItemDeep, spellcheckItem, logResolved, promoteStickyErrors, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };
+export const __test = { scanItemDeep, fetchPageHtml, spellcheckItem, logResolved, promoteStickyErrors, loadMisspellingsMap, refreshConsensusDict, loadConsensusDict };
